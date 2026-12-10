@@ -1,6 +1,6 @@
 name: PR Bot Auto-Merge
 
-# Owner labels own PR blast-radius:low|medium -> PR review bot approves and
+# The PR's author labels their own PR blast-radius:low|medium -> PR review bot approves and
 # enables auto-merge; required checks still gate the merge.
 # Caller: on pull_request types [labeled], secrets: inherit.
 
@@ -16,8 +16,8 @@ jobs:
   approve-and-merge:
     name: Approve & Auto-Merge
     if: >-
-      github.event.sender.login == 'alepeltier' &&
-      github.event.pull_request.user.login == 'alepeltier' &&
+      github.event.sender.login == github.event.pull_request.user.login &&
+      github.event.pull_request.user.type == 'User' &&
       (github.event.label.name == 'blast-radius:low' || github.event.label.name == 'blast-radius:medium') &&
       github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
