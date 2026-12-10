@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { formatRating, parseRating, formatRiskComment, parseAcceptance, formatGateCheck, parseGateCheck } from '../rating.js';
+import { formatRating, parseRating, formatRiskComment, formatGateCheck, parseGateCheck } from '../rating.js';
 
 const sha = c => c.repeat(40);
 const rating = (over = {}) => ({
@@ -36,7 +36,7 @@ test('parseRating rejects bodies without exactly one well-formed record', () => 
   const block = json => `**Risk Rating: Low** · x\n<!-- risk-rating\n${json}\n-->`;
   const ok = JSON.stringify(rating());
   const bad = [
-    undefined, '', 'LGTM', '/accept-risk ' + sha('a'),
+    undefined, '', 'LGTM', 'Risk Rating: Low',
     block('{not json'),
     formatRating(rating()) + '\n' + formatRating(rating()),
     block(JSON.stringify({ ...rating(), version: 2 })),
@@ -66,23 +66,6 @@ test('formatRiskComment leads with the check, then tier, Change kind and why', (
   assert.match(formatRiskComment({ ...finding, why: 'Trimmed…' }, 'medium'), /Trimmed…$/);
 });
 
-test('parseAcceptance: the patch-id of an /accept-risk line', () => {
-  const id = sha('e');
-  assert.equal(parseAcceptance(`/accept-risk ${id}`), id);
-  assert.equal(parseAcceptance(`Read the Risk Comments.\r\n  /accept-risk ${id}  \r\n`), id);
-  assert.equal(parseAcceptance(`/accept-risk ${id}\n/accept-risk ${id}`), id);
-  assert.equal(parseAcceptance(`/accept-risk ${'f'.repeat(64)}`), 'f'.repeat(64));
-});
-
-test('parseAcceptance: null for anything else', () => {
-  const id = sha('e');
-  for (const body of [
-    undefined, '', '/accept-risk', '/accept-risk abc123', `/accept-risk ${id.toUpperCase()}`, `/accept-risk ${id}0`,
-    `please /accept-risk ${id}`, `> /accept-risk ${id}`, `/accept-risk ${id} and more`,
-    `/accept-risk ${id}\n/accept-risk ${sha('f')}`,
-  ]) assert.equal(parseAcceptance(body), null, String(body));
-});
-
 const gate = (over = {}) => ({
   version: 1, mode: 'shadow', tier: 'high', ratingTier: 'medium', floorTier: 'high', patchId: sha('a'), headSha: sha('b'),
   approve: false, waitingFor: 'reviewer', reason: 'Risk Floor High: a migration', ...over,
@@ -104,7 +87,7 @@ test('formatGateCheck: the title says what the pull request waits for', () => {
   assert.equal(title({ ...none, mode: 'live', waitingFor: 'rating' }), 'Waiting for a Risk Rating');
   assert.equal(title({ mode: 'live', tier: 'low', ratingTier: 'low', floorTier: 'low', approve: true, waitingFor: null }), 'Low: approved by the Risk Bot');
   assert.equal(title({ tier: 'low', ratingTier: 'low', floorTier: 'low', waitingFor: null }), 'Low (shadow): would be approved');
-  assert.equal(title({ mode: 'live', tier: 'medium', ratingTier: 'medium', floorTier: 'low', waitingFor: 'acceptance' }), "Medium: waiting for the Writer's Risk Acceptance");
+  assert.equal(title({ mode: 'live', tier: 'medium', ratingTier: 'medium', floorTier: 'low', waitingFor: 'reviewer' }), "Medium: needs another engineer's approval");
   assert.equal(title({ mode: 'live', waitingFor: 'reviewer' }), "High: needs another engineer's approval");
   assert.equal(title({ mode: 'off', waitingFor: null }), 'Risk Gate off');
 });
@@ -113,7 +96,7 @@ test('parseGateCheck reads back exactly what formatGateCheck wrote', () => {
   for (const g of [
     gate(),
     gate({ mode: 'live', tier: 'low', ratingTier: 'low', floorTier: 'low', approve: true, waitingFor: null }),
-    gate({ mode: 'live', tier: 'medium', ratingTier: 'low', floorTier: 'medium', approve: true, waitingFor: null }),
+    gate({ mode: 'live', tier: 'medium', ratingTier: 'low', floorTier: 'medium', waitingFor: 'reviewer' }),
     gate({ tier: null, ratingTier: null, floorTier: null, patchId: null, waitingFor: 'rating', reason: 'No Risk Rating for this head' }),
     gate({ reason: 'a --> b <!-- risk-gate', patchId: 'd'.repeat(64) }),
   ]) {
@@ -137,7 +120,8 @@ test('parseGateCheck rejects summaries without exactly one well-formed result', 
       { tier: 'low', ratingTier: 'medium', floorTier: 'low' }, // below the Risk Rating
       { mode: 'shadow', tier: 'low', ratingTier: 'low', floorTier: 'low', approve: true, waitingFor: null }, // shadow never approves
       { mode: 'live', approve: true, waitingFor: null }, // the Risk Bot never approves High
-      { mode: 'live', tier: 'medium', ratingTier: 'medium', floorTier: 'low', approve: true, waitingFor: 'acceptance' },
+      { mode: 'live', tier: 'medium', ratingTier: 'medium', floorTier: 'low', approve: true, waitingFor: null }, // nor Medium
+      { mode: 'live', tier: 'medium', ratingTier: 'medium', floorTier: 'low', waitingFor: 'acceptance' }, // there is no Risk Acceptance
       { mode: 'live', tier: null, ratingTier: null, approve: true, waitingFor: null },
     ].map(over => block(JSON.stringify(gate(over)))),
   ];

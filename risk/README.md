@@ -5,10 +5,10 @@ The Risk Gate (`.github/workflows/risk-gate.yml`, `gate-run.js`, `gate.js`) is t
 1. takes the author's latest Risk Rating comment, and uses it only if it is for the current head and its patch-id matches the diff the Gate computes itself (`diff.js`);
 2. raises the rating's tier to the Risk Floor (`floor.js`, with `catalogue.json` and `RUBRIC.md` from `main`);
 3. creates or updates a "Risk Gate" check on the head. The check never fails; its title says what the pull request is waiting for;
-4. in live mode, approves as the Risk Bot: Low at once, Medium once the author's latest `/accept-risk <patch-id>` names the current patch-id, High never;
-5. on any run that doesn't approve, in any mode, dismisses every approval the Risk Bot still has standing on the pull request. It matches the review's author against the App's bot login, never the review text. That run might be a higher Risk Rating for the same head (the Writer's "Raise to High", or a sibling pull request raising it), a rating edited up, a Risk Acceptance deleted, a push with no new rating yet, or shadow mode. A run that fails (a fetch race, a GitHub error, a bad mode) withdraws them too, best effort, then fails.
+4. in live mode, approves as the Risk Bot only a Low tier. Medium and High need another engineer's approval. That reviewer reads the Risk Comments, which say why the change is Medium or High and what to check, and the check's reason, which names the Risk Floor rule when that rule set the tier;
+5. on any run that doesn't approve, in any mode, dismisses every approval the Risk Bot still has standing on the pull request. It matches the review's author against the App's bot login, never the review text. That run might be a higher Risk Rating for the same head (the Writer's "Raise to High", or a sibling pull request raising it), a rating edited up, a rating deleted, a push with no new rating yet, or shadow mode. A run that fails (a fetch race, a GitHub error, a bad mode) withdraws them too, best effort, then fails.
 
-The patch-id is `git patch-id --verbatim`: a rebase that keeps the changes keeps it, and a whitespace-only change (a re-indent) gets a new one, so it needs a new Risk Acceptance.
+The patch-id is `git patch-id --verbatim`: a rebase that keeps the changes keeps it, and a whitespace-only change (a re-indent) gets a new one, so it needs a new Risk Rating.
 
 The Gate fetches the head as git objects and diffs it. It never checks out or runs the pull request's code.
 

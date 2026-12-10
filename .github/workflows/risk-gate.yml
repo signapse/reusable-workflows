@@ -29,7 +29,7 @@ permissions:
 jobs:
   gate:
     name: Risk Gate
-    # Off: stop. A comment only matters when it is the pull request author's (a Risk Rating or a Risk Acceptance), and
+    # Off: stop. A comment only matters when it is the pull request author's (a Risk Rating), and
     # posting, editing or deleting one all re-run the Gate: comment.user is the comment's author, not who edited or
     # deleted it. A payload with no comment author re-runs it too.
     # Dependabot's runs get no Actions secrets, so no Risk Bot token; its pull requests never have a Risk Rating.

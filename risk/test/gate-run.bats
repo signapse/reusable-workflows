@@ -49,18 +49,16 @@ EOS
 
 teardown() { rm -rf "$TMP"; }
 
-# rate TIER [accept]: the PR author's Risk Rating for the head, written with the risk core itself, and with `accept`
-# their Risk Acceptance of its patch-id after it.
+# rate TIER: the PR author's Risk Rating for the head, written with the risk core itself.
 rate() {
-  TIER="$1" ACCEPT="${2:-}" node --input-type=module -e '
-    const { RISK, TMP, BASE_SHA, HEAD_SHA, TIER, ACCEPT } = process.env;
+  TIER="$1" node --input-type=module -e '
+    const { RISK, TMP, BASE_SHA, HEAD_SHA, TIER } = process.env;
     const { diff } = await import(`${RISK}/diff.js`);
     const { formatRating } = await import(`${RISK}/rating.js`);
     const { patchId } = diff(`${TMP}/writer`, BASE_SHA, HEAD_SHA);
     const body = formatRating({ version: 1, tier: TIER, patchId, headSha: HEAD_SHA, kinds: ["ui-copy"], floorTier: "low",
       model: "claude-sonnet-5-5", rulesSha: "c".repeat(40), certain: true, summary: "ui-copy on unlisted (Tier 2)", findingCount: 0 });
-    const accepted = ACCEPT ? [{ user: { login: "writer" }, body: `/accept-risk ${patchId}` }] : [];
-    console.log(JSON.stringify([[{ user: { login: "someone-else" }, body: "LGTM" }, { user: { login: "writer" }, body }, ...accepted]]));
+    console.log(JSON.stringify([[{ user: { login: "someone-else" }, body: "LGTM" }, { user: { login: "writer" }, body }]]));
   ' >"$GH_DATA/comments.json"
 }
 
@@ -100,7 +98,7 @@ approved_by() { echo "[[{\"id\":$2,\"user\":{\"login\":\"$1\"},\"state\":\"APPRO
 }
 
 @test "issue_comment: updates the Risk Bot's own check and does not approve a head it already approved" {
-  echo '{"issue":{"number":7,"pull_request":{"url":"x"}},"comment":{"body":"/accept-risk"}}' >"$TMP/event.json"
+  echo '{"issue":{"number":7,"pull_request":{"url":"x"}},"comment":{"body":"x"}}' >"$TMP/event.json"
   echo '{"check_runs":[{"id":41,"app":{"slug":"someone-elses-app"}},{"id":42,"app":{"slug":"signapse-risk-bot"}}]}' >"$GH_DATA/checks.json"
   echo "[[{\"user\":{\"login\":\"signapse-risk-bot[bot]\"},\"state\":\"APPROVED\",\"commit_id\":\"$HEAD_SHA\"}]]" >"$GH_DATA/reviews.json"
   GITHUB_EVENT_NAME=issue_comment RISK_GATE_MODE=live run node "$RISK/gate-run.js"
@@ -110,11 +108,11 @@ approved_by() { echo "[[{\"id\":$2,\"user\":{\"login\":\"$1\"},\"state\":\"APPRO
   [ "$(calls 'POST')" -eq 0 ]
 }
 
-@test "live: a Medium Risk Rating without a Risk Acceptance waits and does not approve" {
+@test "live: a Medium Risk Rating waits for another engineer and does not approve" {
   rate medium
   RISK_GATE_MODE=live run node "$RISK/gate-run.js"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"Risk Gate: Medium: waiting for the Writer's Risk Acceptance"* ]]
+  [[ "$output" == *"Risk Gate: Medium: needs another engineer's approval"* ]]
   [ "$(calls '^gh api -X POST repos/signapse/app/pulls/7/reviews')" -eq 0 ]
   [ "$(calls 'dismissals')" -eq 0 ]
 }
@@ -196,20 +194,17 @@ approved_by() { echo "[[{\"id\":$2,\"user\":{\"login\":\"$1\"},\"state\":\"APPRO
   [ "$(calls '^gh api -X POST repos/signapse/app/pulls/7/reviews')" -eq 0 ]
 }
 
-@test "issue_comment deleted: deleting the Risk Acceptance withdraws the Medium approval it earned" {
-  rate medium accept
+@test "issue_comment edited: raising a Low rating to Medium withdraws the Risk Bot's approval" {
   RISK_GATE_MODE=live run node "$RISK/gate-run.js"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"Risk Gate: Medium: approved by the Risk Bot"* ]]
-  [ "$(calls '^gh api -X POST repos/signapse/app/pulls/7/reviews --input -$')" -eq 1 ]
-  # The Writer deletes the acceptance; the approval it earned still stands.
+  [[ "$output" == *"Risk Gate: Low: approved by the Risk Bot"* ]]
   rate medium
   approved_by signapse-risk-bot[bot] 99 >"$GH_DATA/reviews.json"
-  comment_event deleted
+  comment_event edited
   : >"$CALLS"
   GITHUB_EVENT_NAME=issue_comment RISK_GATE_MODE=live run node "$RISK/gate-run.js"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"Risk Gate: Medium: waiting for the Writer's Risk Acceptance"* ]]
+  [[ "$output" == *"Risk Gate: Medium: needs another engineer's approval"* ]]
   [ "$(calls '^gh api -X PUT repos/signapse/app/pulls/7/reviews/99/dismissals --input -$')" -eq 1 ]
   [ "$(calls '^gh api -X POST repos/signapse/app/pulls/7/reviews')" -eq 0 ]
 }

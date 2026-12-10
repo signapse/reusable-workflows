@@ -63,7 +63,7 @@ test('diff: a new patch-id when the changes change, binary files included', t =>
   assert.equal(new Set([binary1, text1, text2, binary2]).size, 4);
 });
 
-test('diff: a whitespace-only change gets a new patch-id, so a re-indent needs a new Risk Acceptance', t => {
+test('diff: a whitespace-only change gets a new patch-id, so a re-indent needs a new Risk Rating', t => {
   const { dir, git, commit } = repo(t);
   git('checkout', '-qb', 'nested');
   const nested = diff(dir, 'main', commit({ 'config.yml': 'a:\n  b: 1\n' }, 'b under a')).patchId;

@@ -9,7 +9,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { diff } from './diff.js';
 import { floor } from './floor.js';
-import { parseRating, parseAcceptance } from './rating.js';
+import { parseRating } from './rating.js';
 import { gate } from './gate.js';
 
 const { GITHUB_EVENT_NAME: eventName, GITHUB_EVENT_PATH: eventPath, GITHUB_REPOSITORY: repo, RISK_GATE_MODE: mode, RISK_BOT_SLUG: slug } = process.env;
@@ -19,7 +19,7 @@ const gh = (args, body) => JSON.parse(run('gh', ['api', ...args, ...(body ? ['--
 const ghAll = path => gh(['--paginate', '--slurp', path]).flat();
 
 // A comment posted, edited or deleted all re-judge the pull request as it is now: an edit can raise a Risk Rating, and
-// a deletion can take back a Risk Acceptance. The workflow runs this only for the pull request author's comments.
+// a deletion can take one back. The workflow runs this only for the pull request author's comments.
 function prNumber(event) {
   if (eventName === 'pull_request_target') return event.pull_request?.number;
   if (eventName === 'issue_comment') return event.issue?.pull_request ? event.issue.number : null;
@@ -72,17 +72,16 @@ function judge(number) {
   const { head: { sha: headSha }, base: { sha: baseSha }, user: { login: prAuthor } } = pr;
   if (!SHA.test(headSha) || !SHA.test(baseSha)) throw new Error('Risk Gate: the pull request has no valid head or base SHA');
 
-  // The author's latest Risk Rating and Risk Acceptance. gate() checks the author and parses them again.
+  // The author's latest Risk Rating. gate() checks the author and parses it again.
   const mine = ghAll(`repos/${repo}/issues/${number}/comments`).filter(c => c.user?.login === prAuthor).map(c => ({ author: c.user.login, body: c.body }));
   const rating = mine.findLast(c => parseRating(c.body)) ?? null;
-  const acceptance = mine.findLast(c => parseAcceptance(c.body)) ?? null;
 
   // The head as objects only: no checkout, so no hooks, filters or builds; diff() turns off external diff and textconv.
   run('git', ['fetch', '--no-tags', '--quiet', 'origin', baseSha, `refs/pull/${number}/head`]);
   const d = diff('.', baseSha, headSha);
   const catalogue = JSON.parse(readFileSync(new URL('catalogue.json', import.meta.url), 'utf8'));
   const fl = floor({ repo: repo.split('/')[1], files: d.files }, catalogue);
-  const { check, approve } = gate({ rating, prAuthor, headSha, patchId: d.patchId, floor: fl, mode, acceptance });
+  const { check, approve } = gate({ rating, prAuthor, headSha, patchId: d.patchId, floor: fl, mode });
 
   // A run that doesn't approve withdraws the Risk Bot's approvals, first: a higher Risk Rating for the same head comes
   // with no push, so nothing else would dismiss them. Shadow and off too.

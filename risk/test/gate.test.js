@@ -10,9 +10,8 @@ const rating = (over = {}, author = 'writer') => ({
   author,
   body: formatRating({ version: 1, tier: 'low', patchId: PATCH, headSha: HEAD, kinds: [], floorTier: 'low', model: 'claude-sonnet-5-5', rulesSha: sha('c'), certain: true, summary: 'ui-copy on app (Tier 3)', findingCount: 0, ...over }),
 });
-const accept = (id = PATCH, author = 'writer') => ({ author, body: `Read the Risk Comments.\n/accept-risk ${id}` });
 const floor = (tier = 'low', why = 'money path') => ({ tier, systems: ['app'], systemTier: 3, flags: tier === 'low' ? [] : [{ kind: 'money-path', file: 'src/billing.js', tier, why }] });
-const input = (over = {}) => ({ rating: rating(), prAuthor: 'writer', headSha: HEAD, patchId: PATCH, floor: floor(), mode: 'live', acceptance: null, ...over });
+const input = (over = {}) => ({ rating: rating(), prAuthor: 'writer', headSha: HEAD, patchId: PATCH, floor: floor(), mode: 'live', ...over });
 
 // [name, input overrides, approve, check title, reason pattern]
 const cases = [
@@ -24,14 +23,11 @@ const cases = [
   ['empty diff', { patchId: null }, false, 'Waiting for a Risk Rating', /the diff's none \(empty diff\)/],
   ['live Low approves', {}, true, 'Low: approved by the Risk Bot', /^Risk Rating Low, Risk Floor Low$/],
   ['shadow Low never approves', { mode: 'shadow' }, false, 'Low (shadow): would be approved', /^Risk Rating Low, Risk Floor Low$/],
-  ['floor raises a Low rating', { floor: floor('medium') }, false, "Medium: waiting for the Writer's Risk Acceptance", /^Risk Rating Low raised to the Risk Floor Medium \(money path\); no Risk Acceptance yet$/],
-  ['live Medium without acceptance', { rating: rating({ tier: 'medium' }) }, false, "Medium: waiting for the Writer's Risk Acceptance", /no Risk Acceptance yet/],
-  ['live Medium with matching acceptance', { rating: rating({ tier: 'medium' }), acceptance: accept() }, true, 'Medium: approved by the Risk Bot', /Risk Acceptance by @writer for this diff/],
-  ['acceptance for an old patch-id', { rating: rating({ tier: 'medium' }), acceptance: accept(sha('f')) }, false, "Medium: waiting for the Writer's Risk Acceptance", /older diff ffffffffffff/],
-  ['acceptance by someone else', { rating: rating({ tier: 'medium' }), acceptance: accept(PATCH, 'mallory') }, false, "Medium: waiting for the Writer's Risk Acceptance", /no Risk Acceptance yet/],
-  ['shadow Medium with acceptance never approves', { mode: 'shadow', rating: rating({ tier: 'medium' }), acceptance: accept() }, false, 'Medium (shadow): would be approved', /for this diff/],
-  ['live High never approves', { rating: rating({ tier: 'high', floorTier: 'low', findingCount: 1 }), acceptance: accept() }, false, "High: needs another engineer's approval", /^Risk Rating High, Risk Floor Low$/],
-  ['floor raises to High', { floor: floor('high', 'migration or SQL file'), acceptance: accept() }, false, "High: needs another engineer's approval", /raised to the Risk Floor High \(migration or SQL file\)$/],
+  ['floor raises a Low rating', { floor: floor('medium') }, false, "Medium: needs another engineer's approval", /^Risk Rating Low raised to the Risk Floor Medium \(money path\)$/],
+  ['live Medium never approves', { rating: rating({ tier: 'medium', findingCount: 1 }) }, false, "Medium: needs another engineer's approval", /^Risk Rating Medium, Risk Floor Low$/],
+  ['shadow Medium never approves', { mode: 'shadow', rating: rating({ tier: 'medium', findingCount: 1 }) }, false, "Medium (shadow): needs another engineer's approval", /^Risk Rating Medium, Risk Floor Low$/],
+  ['live High never approves', { rating: rating({ tier: 'high', floorTier: 'low', findingCount: 1 }) }, false, "High: needs another engineer's approval", /^Risk Rating High, Risk Floor Low$/],
+  ['floor raises to High', { floor: floor('high', 'migration or SQL file') }, false, "High: needs another engineer's approval", /raised to the Risk Floor High \(migration or SQL file\)$/],
 ];
 
 for (const [name, over, approve, title, reason] of cases) {

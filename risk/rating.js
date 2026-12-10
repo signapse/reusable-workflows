@@ -1,4 +1,4 @@
-// The Risk Rating comment, the Risk Comments and the Risk Acceptance, as the Work Dashboard writes them and the
+// The Risk Rating comment and the Risk Comments, as the Work Dashboard writes them and the
 // Risk Gate reads them, and the Risk Gate check, which the Gate writes and the dashboard reads. Comment bodies are
 // untrusted: the readers return null for anything not exactly right.
 import { TIERS, KINDS, RANK } from './floor.js';
@@ -52,20 +52,13 @@ export function formatRiskComment(finding, tier) {
   return `**Check:** ${finding.check} · ${cap(tier)} · ${finding.kind} · ${why}`;
 }
 
-// The patch-id a Risk Acceptance accepts, or null. `/accept-risk <patch-id>` must be a line of its own; a body
-// naming two different patch-ids accepts neither.
-export function parseAcceptance(body) {
-  const ids = new Set([...String(body ?? '').matchAll(/^[ \t]*\/accept-risk[ \t]+([0-9a-f]{40}(?:[0-9a-f]{24})?)[ \t]*\r?$/gm)].map(m => m[1]));
-  return ids.size === 1 ? [...ids][0] : null;
-}
-
 // The Risk Gate check. It never fails (conclusion is always success): the title says what the pull request waits for.
 // result: { version: 1, mode: 'off'|'shadow'|'live', tier: the Gate's tier or null with no usable Risk Rating,
 //   ratingTier, floorTier, patchId (the Gate's own, null for an empty diff), headSha, approve,
-//   waitingFor: null|'rating'|'acceptance'|'reviewer', reason: one line }
+//   waitingFor: null|'rating'|'reviewer', reason: one line }
 const GATE_FIELDS = ['version', 'mode', 'tier', 'ratingTier', 'floorTier', 'patchId', 'headSha', 'approve', 'waitingFor', 'reason'];
 const MODES = ['off', 'shadow', 'live'];
-const WAITING = { rating: 'waiting for a Risk Rating', acceptance: "waiting for the Writer's Risk Acceptance", reviewer: "needs another engineer's approval" };
+const WAITING = { rating: 'waiting for a Risk Rating', reviewer: "needs another engineer's approval" };
 const tierOrNull = t => t === null || TIERS.includes(t);
 const atLeast = (t, other) => other === null || RANK[t] >= RANK[other];
 
@@ -78,8 +71,8 @@ function validGate(g) {
     && (g.patchId === null || SHA.test(g.patchId)) && SHA.test(g.headSha)
     && typeof g.approve === 'boolean' && (g.waitingFor === null || Object.hasOwn(WAITING, g.waitingFor))
     && line(g.reason)
-    // The Risk Bot approves only live, only a rated Low or Medium change, and only when nothing is outstanding.
-    && (!g.approve || (g.mode === 'live' && (g.tier === 'low' || g.tier === 'medium') && g.waitingFor === null));
+    // The Risk Bot approves only live, only a rated Low change. Medium and High wait for another engineer.
+    && (!g.approve || (g.mode === 'live' && g.tier === 'low' && g.waitingFor === null));
 }
 
 export function formatGateCheck(result) {

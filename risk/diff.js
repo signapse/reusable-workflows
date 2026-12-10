@@ -2,7 +2,7 @@
 // diff(checkout, base, head) -> { patchId, files: [{ path, status, patch }], text }
 //   The diff is merge-base(base, head)..head, so main moving on doesn't change it.
 //   patchId is `git patch-id --verbatim` of that diff: a rebase that leaves the changes the same keeps it (and with it
-//   a Risk Acceptance); any new change gives a new one, whitespace included (a re-indent changes YAML and Python).
+//   a Risk Rating); any new change gives a new one, whitespace included (a re-indent changes YAML and Python).
 //   --verbatim is also order-stable, like --stable. null when the diff is empty.
 //   status is git's letter: A added, M modified, D deleted, T type changed (renames show as D + A).
 //   patch is the file's part of text, for floor().

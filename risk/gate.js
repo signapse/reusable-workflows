@@ -1,13 +1,13 @@
 // The Risk Gate's decision. Pure: no I/O, no AI.
-// gate({ rating, prAuthor, headSha, patchId, floor, mode, acceptance }) -> { check, approve }
-//   rating, acceptance: the comments ({ author, body }) holding the pull request author's latest Risk Rating and
-//     Risk Acceptance, or null. Untrusted: the Gate checks the author and parses the body itself.
+// gate({ rating, prAuthor, headSha, patchId, floor, mode }) -> { check, approve }
+//   rating: the comment ({ author, body }) holding the pull request author's latest Risk Rating, or null.
+//     Untrusted: the Gate checks the author and parses the body itself.
 //   headSha, patchId: the head and diff()'s patch-id, worked out by the Gate (null patchId: an empty diff).
 //   floor: floor()'s result for that diff. mode: 'off' | 'shadow' | 'live'.
-//   check: formatGateCheck()'s output, or null when off. approve: true only in live mode, for a Low tier, or a Medium
-//     tier the Writer accepted for this patch-id.
+//   check: formatGateCheck()'s output, or null when off. approve: true only in live mode, for a Low tier. Medium and High
+//     need another engineer's approval.
 import { TIERS, max } from './floor.js';
-import { parseRating, parseAcceptance, formatGateCheck } from './rating.js';
+import { parseRating, formatGateCheck } from './rating.js';
 
 const MODES = ['off', 'shadow', 'live'];
 const cap = t => t[0].toUpperCase() + t.slice(1);
@@ -23,7 +23,7 @@ function unusable(rating, r, { prAuthor, headSha, patchId }) {
   return null;
 }
 
-export function gate({ rating, prAuthor, headSha, patchId, floor, mode, acceptance }) {
+export function gate({ rating, prAuthor, headSha, patchId, floor, mode }) {
   if (!MODES.includes(mode)) throw new Error(`gate: mode must be one of ${MODES.join(', ')}, got ${mode}`);
   if (mode === 'off') return { check: null, approve: false };
   if (!TIERS.includes(floor?.tier)) throw new Error('gate: floor must be the result of floor()');
@@ -37,15 +37,10 @@ export function gate({ rating, prAuthor, headSha, patchId, floor, mode, acceptan
   // fixed strings, where file names and the rating's summary are the pull request's text.
   const tier = max(r.tier, floor.tier);
   const floorWhy = [...new Set(floor.flags?.filter(f => f.tier === floor.tier).map(f => f.why))].join(', ');
-  const reason = [tier === r.tier ? `Risk Rating ${cap(r.tier)}, Risk Floor ${cap(floor.tier)}` : `Risk Rating ${cap(r.tier)} raised to the Risk Floor ${cap(floor.tier)}`];
-  if (floorWhy && tier === floor.tier && tier !== 'low') reason[0] += ` (${floorWhy})`;
+  let reason = tier === r.tier ? `Risk Rating ${cap(r.tier)}, Risk Floor ${cap(floor.tier)}` : `Risk Rating ${cap(r.tier)} raised to the Risk Floor ${cap(floor.tier)}`;
+  if (floorWhy && tier === floor.tier && tier !== 'low') reason += ` (${floorWhy})`;
 
-  let waitingFor = tier === 'high' ? 'reviewer' : null;
-  if (tier === 'medium') {
-    const accepted = acceptance?.author === prAuthor ? parseAcceptance(acceptance.body) : null;
-    if (accepted !== patchId) waitingFor = 'acceptance';
-    reason.push(accepted === patchId ? `Risk Acceptance by @${prAuthor} for this diff` : accepted ? `latest Risk Acceptance is for an older diff ${short(accepted)}` : 'no Risk Acceptance yet');
-  }
+  const waitingFor = tier === 'low' ? null : 'reviewer';
   const approve = mode === 'live' && waitingFor === null;
-  return { check: formatGateCheck({ ...base, tier, ratingTier: r.tier, approve, waitingFor, reason: reason.join('; ') }), approve };
+  return { check: formatGateCheck({ ...base, tier, ratingTier: r.tier, approve, waitingFor, reason }), approve };
 }
