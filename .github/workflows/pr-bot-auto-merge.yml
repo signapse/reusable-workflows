@@ -18,6 +18,7 @@ jobs:
     if: >-
       github.event.sender.login == github.event.pull_request.user.login &&
       github.event.pull_request.user.type == 'User' &&
+      !github.event.pull_request.draft &&
       (github.event.label.name == 'blast-radius:low' || github.event.label.name == 'blast-radius:medium') &&
       github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
@@ -29,6 +30,8 @@ jobs:
         with:
           app-id: ${{ vars.PR_BOT_APP_ID }}
           private-key: ${{ secrets.PR_BOT_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
 
       - name: Approve and enable auto-merge
         env:
@@ -40,6 +43,11 @@ jobs:
         run: |
           set -euo pipefail
           owner="${REPO%/*}" name="${REPO#*/}"
+
+          # Latest state-bearing CodeRabbit review (COMMENTED ones don't change the block).
+          # Selected before the thread check, so a review posted later is never dismissed unchecked.
+          review=$(gh api --paginate "repos/$REPO/pulls/$PR/reviews" | jq -s '[add[]
+            | select(.user.login == "coderabbitai[bot]" and (.state | IN("APPROVED", "CHANGES_REQUESTED", "DISMISSED")))] | last')
 
           # GraphQL drops the [bot] suffix from app logins.
           # shellcheck disable=SC2016 # $vars are GraphQL, not shell
@@ -60,9 +68,6 @@ jobs:
             exit 1
           fi
 
-          # Latest state-bearing CodeRabbit review (COMMENTED ones don't change the block).
-          review=$(gh api --paginate "repos/$REPO/pulls/$PR/reviews" | jq -s '[add[]
-            | select(.user.login == "coderabbitai[bot]" and (.state | IN("APPROVED", "CHANGES_REQUESTED", "DISMISSED")))] | last')
           if [ "$(jq -r '.state // ""' <<<"$review")" = CHANGES_REQUESTED ]; then
             gh api -X PUT "repos/$REPO/pulls/$PR/reviews/$(jq -r .id <<<"$review")/dismissals" \
               -f event=DISMISS \
