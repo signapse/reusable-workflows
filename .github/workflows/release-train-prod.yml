@@ -304,6 +304,14 @@ on:
         required: false
         type: string
         default: 'standard'
+      product:
+        description: >-
+          Optional signapse-e2e product tag without the @ (website-plugin,
+          signstream-portal-api): the smoke job then runs only that
+          product's @prod-safe tests. Empty runs every product's, as before.
+        required: false
+        type: string
+        default: ''
     secrets:
       LINEAR_API_KEY:
         required: true
@@ -327,6 +335,10 @@ on:
       E2E_PROD_SIGNSTUDIO_USER_EMAIL:
         required: false
       E2E_PROD_SIGNSTUDIO_USER_PASSWORD:
+        required: false
+      E2E_PROD_SIGNSTREAM_SMOKE_PUBLISHABLE_KEY:
+        required: false
+      E2E_PROD_SIGNSTREAM_SMOKE_SECRET_KEY:
         required: false
     outputs:
       decision:
@@ -859,11 +871,14 @@ jobs:
     with:
       environment: prod
       grep: '@prod-safe'
-    # Only the prod synthetic account, never `inherit`.
+      product: ${{ inputs.product }}
+    # Only the prod synthetic accounts, never `inherit`.
     secrets:
       E2E_PROD_SIGNSTUDIO_ADMIN_API_TOKEN: ${{ secrets.E2E_PROD_SIGNSTUDIO_ADMIN_API_TOKEN }}
       E2E_PROD_SIGNSTUDIO_USER_EMAIL: ${{ secrets.E2E_PROD_SIGNSTUDIO_USER_EMAIL }}
       E2E_PROD_SIGNSTUDIO_USER_PASSWORD: ${{ secrets.E2E_PROD_SIGNSTUDIO_USER_PASSWORD }}
+      E2E_PROD_SIGNSTREAM_SMOKE_PUBLISHABLE_KEY: ${{ secrets.E2E_PROD_SIGNSTREAM_SMOKE_PUBLISHABLE_KEY }}
+      E2E_PROD_SIGNSTREAM_SMOKE_SECRET_KEY: ${{ secrets.E2E_PROD_SIGNSTREAM_SMOKE_SECRET_KEY }}
 
   verdict:
     name: Prod verdict

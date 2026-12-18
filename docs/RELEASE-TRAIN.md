@@ -382,7 +382,11 @@ GitHub resolves every `uses:` workflow when a run is queued, even for jobs
 that will be skipped. Referencing signapse-e2e from `release-train.yml` would
 make every legacy `ready-for-prod` caller depend on it.
 
-Inputs: `tickets` (required), `slack_channel` (required), `release_tag`. The
+Inputs: `tickets` (required), `slack_channel` (required), `release_tag`,
+`product` (optional: a signapse-e2e product tag such as `website-plugin` or
+`signstream-portal-api`; the suite then runs only that product's `@smoke`
+tests and its tickets' tests that carry the tag; `main-push-dev.yml` and
+`release-train-prod.yml` take the same input). The
 label and column names are the defaults `release-train.yml` uses, so the two
 cannot disagree. Secrets:
 `LINEAR_API_KEY`, `SLACK_BOT_TOKEN`, and the optional ones forwarded to the
@@ -391,10 +395,12 @@ suite (`E2E_STAGING_SIGNSTUDIO_ADMIN_API_TOKEN`,
 the Website Plugin accounts `E2E_STAGING_WEBSITE_PLUGIN_USER_EMAIL`,
 `E2E_STAGING_WEBSITE_PLUGIN_USER_PASSWORD`,
 `E2E_STAGING_WEBSITE_PLUGIN_WIZARD_USER_EMAIL`,
-`E2E_STAGING_WEBSITE_PLUGIN_WIZARD_USER_PASSWORD`, and `E2E_LINEAR_API_KEY`).
+`E2E_STAGING_WEBSITE_PLUGIN_WIZARD_USER_PASSWORD`, the SignStream API key pair
+`E2E_STAGING_SIGNSTREAM_SMOKE_PUBLISHABLE_KEY`,
+`E2E_STAGING_SIGNSTREAM_SMOKE_SECRET_KEY`, and `E2E_LINEAR_API_KEY`).
 A test that needs an account the caller does not pass fails with the suite's
-"Missing E2E_..." error. The prod run forwards only the SignStudio accounts:
-signapse-e2e has no prod Website Plugin accounts.
+"Missing E2E_..." error. The prod run forwards the SignStudio accounts and the
+SignStream key pair: signapse-e2e has no prod Website Plugin accounts.
 
 ## Dark Deployment to prod (SIG-2769)
 
@@ -748,6 +754,7 @@ jobs:
       tickets: ${{ needs.train.outputs.rc_tickets }}
       release_tag: ${{ needs.train.outputs.release_tag }}
       slack_channel: '#signstream-releases'   # the repo's channel for failure alerts
+      product: signstream-portal-api   # only this product's tests (signapse-e2e tag without the @)
     secrets:
       LINEAR_API_KEY: ${{ secrets.LINEAR_API_KEY }}
       SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
@@ -758,6 +765,8 @@ jobs:
       E2E_STAGING_WEBSITE_PLUGIN_USER_PASSWORD: ${{ secrets.E2E_STAGING_WEBSITE_PLUGIN_USER_PASSWORD }}
       E2E_STAGING_WEBSITE_PLUGIN_WIZARD_USER_EMAIL: ${{ secrets.E2E_STAGING_WEBSITE_PLUGIN_WIZARD_USER_EMAIL }}
       E2E_STAGING_WEBSITE_PLUGIN_WIZARD_USER_PASSWORD: ${{ secrets.E2E_STAGING_WEBSITE_PLUGIN_WIZARD_USER_PASSWORD }}
+      E2E_STAGING_SIGNSTREAM_SMOKE_PUBLISHABLE_KEY: ${{ secrets.E2E_STAGING_SIGNSTREAM_SMOKE_PUBLISHABLE_KEY }}
+      E2E_STAGING_SIGNSTREAM_SMOKE_SECRET_KEY: ${{ secrets.E2E_STAGING_SIGNSTREAM_SMOKE_SECRET_KEY }}
       E2E_LINEAR_API_KEY: ${{ secrets.E2E_LINEAR_API_KEY }}
 
   # Dark Deployment to prod (SIG-2769). Fresh after a staging pass; resume
@@ -781,6 +790,7 @@ jobs:
       qa_cohort_id: ${{ vars.POSTHOG_QA_COHORT_ID }}   # AC5 guard
       prod_services: '["signstream-api","signstream-websocket"]'   # deploy-prod.yml service names
       slack_channel: '#signstream-releases'
+      product: signstream-portal-api   # only this product's @prod-safe tests
       read_app_id: ${{ vars.PIPELINE_READ_APP_ID }}
       prodzilla_app_id: ${{ vars.PRODZILLA_APP_ID }}
       # deployment_release_since: <sha>   # only for the pipeline's first Deployment
@@ -795,6 +805,8 @@ jobs:
       E2E_PROD_SIGNSTUDIO_ADMIN_API_TOKEN: ${{ secrets.E2E_PROD_SIGNSTUDIO_ADMIN_API_TOKEN }}
       E2E_PROD_SIGNSTUDIO_USER_EMAIL: ${{ secrets.E2E_PROD_SIGNSTUDIO_USER_EMAIL }}
       E2E_PROD_SIGNSTUDIO_USER_PASSWORD: ${{ secrets.E2E_PROD_SIGNSTUDIO_USER_PASSWORD }}
+      E2E_PROD_SIGNSTREAM_SMOKE_PUBLISHABLE_KEY: ${{ secrets.E2E_PROD_SIGNSTREAM_SMOKE_PUBLISHABLE_KEY }}
+      E2E_PROD_SIGNSTREAM_SMOKE_SECRET_KEY: ${{ secrets.E2E_PROD_SIGNSTREAM_SMOKE_SECRET_KEY }}
 ```
 
 `prod_services` and `read_app_id` (with secret `READ_APP_PRIVATE_KEY`) are
