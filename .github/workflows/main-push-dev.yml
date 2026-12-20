@@ -70,8 +70,12 @@ on:
           Newline- or comma-separated files in signapse/signapse-core-k8s (main) that Flux image
           automation rewrites with this repo's dev tags, one per service
           (e.g. workloads/dev/signstream-api/helmrelease-patch.yaml).
-        required: true
+          Leave empty when the caller deploys dev itself before calling (Lambda
+          services): the Flux wait is skipped and only dev_version_url or
+          dev_settle_seconds apply.
+        required: false
         type: string
+        default: ''
       dev_version_url:
         description: >-
           Optional dev URL returning JSON whose dev_version_jq field is the running build (its sha or

@@ -7,7 +7,9 @@
 #
 # Signal: Flux image automation commits the tag it picked into the GitOps repo
 # (signapse-core-k8s workloads/dev/<service>/helmrelease-patch.yaml). Each
-# WATCH_PATHS file must name main-<n> with n >= RUN_NUMBER. That commit is the
+# WATCH_PATHS file must name main-<n> with n >= RUN_NUMBER. Empty WATCH_PATHS
+# skips this wait: the caller deployed dev itself before calling (Lambda
+# services, SIG-3193), so there is no Flux commit to wait for. That commit is the
 # only cluster-side fact readable from GitHub without cluster credentials. Flux
 # then needs up to source (1m) + Kustomization (2m) + HelmRelease (2m) intervals
 # plus the pod rollout to apply it, so the script then:
@@ -19,7 +21,8 @@
 # Env:
 #   GITOPS_REPO      owner/repo of the Flux repo (default signapse/signapse-core-k8s)
 #   GITOPS_REF       branch Flux writes to (default main)
-#   WATCH_PATHS      newline- or comma-separated file paths in GITOPS_REPO (required)
+#   WATCH_PATHS      newline- or comma-separated file paths in GITOPS_REPO; empty
+#                    skips the Flux wait (the caller deployed dev before calling)
 #   RUN_NUMBER, SHA  identify this build's tag (required)
 #   VERSION_URL      optional URL whose JSON body names the running build
 #   VERSION_JQ       jq path to that value in the body (default .version)
@@ -52,7 +55,6 @@ done
 [ "$POLL_SECONDS" -gt 0 ] || die "POLL_SECONDS must be > 0"
 
 paths=$(printf '%s\n' "${WATCH_PATHS:-}" | tr ',' '\n' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//' | grep -v '^$' || true)
-[ -n "$paths" ] || die "WATCH_PATHS is empty: list the GitOps files Flux updates for this repo's dev services"
 
 elapsed=0
 tick() {
@@ -75,8 +77,10 @@ errf=$(mktemp)
 trap 'rm -f "$errf"' EXIT
 
 # Phase 1: Flux has committed this build (or newer) for every watched file.
+# No watched files: nothing to wait for (see WATCH_PATHS above).
+[ -n "$paths" ] || log "no WATCH_PATHS: skipping the Flux wait, the caller deployed dev"
 pending="$paths"
-while :; do
+while [ -n "$pending" ]; do
   still=""
   while IFS= read -r p; do
     [ -n "$p" ] || continue
@@ -133,8 +137,13 @@ else
   remaining=$((TIMEOUT_SECONDS - elapsed))
   settle=$SETTLE_SECONDS
   [ "$settle" -le "$remaining" ] || settle=$remaining
-  log "no VERSION_URL; allowing ${settle}s for Flux to apply the commit and roll pods"
-  summary "**Dev deploy NOT confirmed: fixed-wait fallback used.** Flux committed main-${RUN_NUMBER} (or newer); with no \`dev_version_url\` set, waited ${settle}s for the rollout and assumed it finished. Smoke may have run against the previous build if the rollout was slow."
+  if [ -n "$paths" ]; then
+    log "no VERSION_URL; allowing ${settle}s for Flux to apply the commit and roll pods"
+    summary "**Dev deploy NOT confirmed: fixed-wait fallback used.** Flux committed main-${RUN_NUMBER} (or newer); with no \`dev_version_url\` set, waited ${settle}s for the rollout and assumed it finished. Smoke may have run against the previous build if the rollout was slow."
+  else
+    log "no VERSION_URL; allowing ${settle}s after the caller's own deploy"
+    summary "Dev deploy done by the caller (no \`dev_watch_paths\`, so no Flux wait); with no \`dev_version_url\` set, waited ${settle}s and assumed it is serving."
+  fi
   sleep "$settle"
 fi
 

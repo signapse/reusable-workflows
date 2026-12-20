@@ -525,7 +525,7 @@ jobs:
 | Input | Type | Default | Description |
 |-------|------|---------|-------------|
 | `build_result` | string | required | `needs.<build job>.result`; anything but `success` is a build failure |
-| `dev_watch_paths` | string | required | Files in signapse-core-k8s that Flux rewrites with this repo's dev tags |
+| `dev_watch_paths` | string | `''` | Files in signapse-core-k8s that Flux rewrites with this repo's dev tags. Empty when the caller deploys dev itself (Lambda): the Flux wait is skipped |
 | `read_app_id` | string | required | GitHub App id of the read-only pipeline app (ADR 0005) |
 | `reusable_workflows_ref` | string | `main` | Ref to load the scripts from; match the `uses:` pin |
 | `dev_version_url` / `dev_version_jq` | string | `''` / `.version` | Optional dev endpoint reporting the running build |

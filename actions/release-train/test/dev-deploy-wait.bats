@@ -178,11 +178,33 @@ serve() {
   [ "$(tail -1 "$TMP/count/sleeps")" = "50" ]
 }
 
-@test "empty WATCH_PATHS is a configuration error" {
+# A caller that deploys dev itself before calling (Lambda, SIG-3193) has no
+# GitOps file to watch: the Flux wait is skipped, the rest runs as usual.
+@test "empty WATCH_PATHS skips the Flux wait and settles" {
   export WATCH_PATHS=" , "
   run "$SCRIPT"
-  [ "$status" -ne 0 ]
-  [[ "$output" == *"WATCH_PATHS is empty"* ]]
+  [ "$status" -eq 0 ]
+  [ ! -f "$TMP/count/urls" ]
+  [ "$(cat "$TMP/count/sleeps")" = "30" ]
+  grep -q 'no Flux wait' "$GITHUB_STEP_SUMMARY"
+}
+
+@test "unset WATCH_PATHS with settle 0 passes at once" {
+  unset WATCH_PATHS
+  export SETTLE_SECONDS=0
+  run "$SCRIPT"
+  [ "$status" -eq 0 ]
+  [ ! -f "$TMP/count/urls" ]
+}
+
+@test "empty WATCH_PATHS still polls VERSION_URL until it names the build" {
+  export WATCH_PATHS="" VERSION_URL=https://dev.example/version
+  echo '{"version":"main-299-'"$OLD"'"}' > "$TMP/version.1"
+  echo '{"version":"main-300"}' > "$TMP/version.2"
+  run "$SCRIPT"
+  [ "$status" -eq 0 ]
+  [ ! -f "$TMP/count/urls" ]
+  [ "$(cat "$TMP/count/curl")" = "2" ]
 }
 
 @test "missing watch path (HTTP 404) fails fast, without waiting" {
