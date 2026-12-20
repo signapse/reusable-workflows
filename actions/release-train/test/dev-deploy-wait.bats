@@ -14,7 +14,7 @@ setup() {
   export GITOPS_DIR="$TMP/gitops" COUNT_DIR="$TMP/count"
   export RUN_NUMBER=300 SHA POLL_SECONDS=10 TIMEOUT_SECONDS=60 SETTLE_SECONDS=30
   export WATCH_PATHS="workloads/dev/api/helmrelease-patch.yaml"
-  unset VERSION_URL VERSION_JQ GITOPS_REPO GITOPS_REF
+  unset VERSION_URL VERSION_JQ GITOPS_REPO GITOPS_REF DEPLOYED_BY_CALLER
   export GITHUB_STEP_SUMMARY="$TMP/summary.md"
 
   cat > "$TMP/stub/gh" <<'EOS'
@@ -178,11 +178,60 @@ serve() {
   [ "$(tail -1 "$TMP/count/sleeps")" = "50" ]
 }
 
-@test "empty WATCH_PATHS is a configuration error" {
+# A caller that deploys dev itself before calling (Lambda, SIG-3193) has no
+# GitOps file to watch: the Flux wait is skipped, the rest runs as usual.
+@test "empty WATCH_PATHS with DEPLOYED_BY_CALLER=true skips the Flux wait and settles" {
+  export WATCH_PATHS=" , " DEPLOYED_BY_CALLER=true
+  run "$SCRIPT"
+  [ "$status" -eq 0 ]
+  [ ! -f "$TMP/count/urls" ]
+  [ "$(cat "$TMP/count/sleeps")" = "30" ]
+  grep -q 'not confirmed by Flux' "$GITHUB_STEP_SUMMARY"
+}
+
+@test "empty WATCH_PATHS still polls VERSION_URL until it names the build" {
+  export WATCH_PATHS="" VERSION_URL=https://dev.example/version SETTLE_SECONDS=0
+  echo '{"version":"main-299-'"$OLD"'"}' > "$TMP/version.1"
+  echo '{"version":"main-300"}' > "$TMP/version.2"
+  run "$SCRIPT"
+  [ "$status" -eq 0 ]
+  [ ! -f "$TMP/count/urls" ]
+  [ "$(cat "$TMP/count/curl")" = "2" ]
+}
+
+@test "empty WATCH_PATHS with DEPLOYED_BY_CALLER=true and settle 0 passes at once" {
+  unset WATCH_PATHS
+  export DEPLOYED_BY_CALLER=true SETTLE_SECONDS=0
+  run "$SCRIPT"
+  [ "$status" -eq 0 ]
+  [ ! -f "$TMP/count/urls" ]
+  grep -q 'not confirmed by Flux' "$GITHUB_STEP_SUMMARY"
+}
+
+# A Flux caller whose paths came through empty by mistake must not pass
+# unchecked, even with the default settle period.
+@test "empty WATCH_PATHS with only a settle period is a configuration error" {
   export WATCH_PATHS=" , "
   run "$SCRIPT"
   [ "$status" -ne 0 ]
   [[ "$output" == *"WATCH_PATHS is empty"* ]]
+  [[ "$output" == *"dev_deployed_by_caller"* ]]
+  [ ! -f "$TMP/count/urls" ]
+  [ ! -f "$TMP/count/sleeps" ]
+}
+
+@test "empty WATCH_PATHS with settle 0 and nothing else is a configuration error" {
+  export WATCH_PATHS="" SETTLE_SECONDS=0
+  run "$SCRIPT"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"WATCH_PATHS is empty"* ]]
+}
+
+@test "DEPLOYED_BY_CALLER must be true or false" {
+  export WATCH_PATHS="" DEPLOYED_BY_CALLER=yes
+  run "$SCRIPT"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"DEPLOYED_BY_CALLER"* ]]
 }
 
 @test "missing watch path (HTTP 404) fails fast, without waiting" {
