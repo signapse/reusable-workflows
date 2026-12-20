@@ -72,10 +72,19 @@ on:
           (e.g. workloads/dev/signstream-api/helmrelease-patch.yaml).
           Leave empty when the caller deploys dev itself before calling (Lambda
           services): the Flux wait is skipped and only dev_version_url or
-          dev_settle_seconds apply.
+          dev_settle_seconds apply. Empty also needs dev_deployed_by_caller,
+          dev_version_url or dev_settle_seconds > 0, so paths that came
+          through empty by mistake fail.
         required: false
         type: string
         default: ''
+      dev_deployed_by_caller:
+        description: >-
+          true when the caller deployed dev itself before calling (Lambda
+          services) and passes no dev_watch_paths. Lets dev_settle_seconds be 0.
+        required: false
+        type: boolean
+        default: false
       dev_version_url:
         description: >-
           Optional dev URL returning JSON whose dev_version_jq field is the running build (its sha or
@@ -274,6 +283,7 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
           WATCH_PATHS: ${{ inputs.dev_watch_paths }}
+          DEPLOYED_BY_CALLER: ${{ inputs.dev_deployed_by_caller }}
           RUN_NUMBER: ${{ github.run_number }}
           SHA: ${{ github.sha }}
           VERSION_URL: ${{ inputs.dev_version_url }}

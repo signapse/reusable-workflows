@@ -9,7 +9,9 @@
 # (signapse-core-k8s workloads/dev/<service>/helmrelease-patch.yaml). Each
 # WATCH_PATHS file must name main-<n> with n >= RUN_NUMBER. Empty WATCH_PATHS
 # skips this wait: the caller deployed dev itself before calling (Lambda
-# services, SIG-3193), so there is no Flux commit to wait for. That commit is the
+# services, SIG-3193), so there is no Flux commit to wait for. It then needs
+# DEPLOYED_BY_CALLER=true, VERSION_URL or SETTLE_SECONDS > 0, so a Flux caller
+# whose paths came through empty by mistake fails instead. That commit is the
 # only cluster-side fact readable from GitHub without cluster credentials. Flux
 # then needs up to source (1m) + Kustomization (2m) + HelmRelease (2m) intervals
 # plus the pod rollout to apply it, so the script then:
@@ -23,6 +25,7 @@
 #   GITOPS_REF       branch Flux writes to (default main)
 #   WATCH_PATHS      newline- or comma-separated file paths in GITOPS_REPO; empty
 #                    skips the Flux wait (the caller deployed dev before calling)
+#   DEPLOYED_BY_CALLER  true when the caller deployed dev itself (default false)
 #   RUN_NUMBER, SHA  identify this build's tag (required)
 #   VERSION_URL      optional URL whose JSON body names the running build
 #   VERSION_JQ       jq path to that value in the body (default .version)
@@ -48,6 +51,8 @@ TIMEOUT_SECONDS="${TIMEOUT_SECONDS:-1200}"
 POLL_SECONDS="${POLL_SECONDS:-20}"
 VERSION_URL="${VERSION_URL:-}"
 VERSION_JQ="${VERSION_JQ:-.version}"
+DEPLOYED_BY_CALLER="${DEPLOYED_BY_CALLER:-false}"
+case "$DEPLOYED_BY_CALLER" in true | false) ;; *) die "DEPLOYED_BY_CALLER must be true or false, got '$DEPLOYED_BY_CALLER'" ;; esac
 
 for n in "$RUN_NUMBER" "$SETTLE_SECONDS" "$TIMEOUT_SECONDS" "$POLL_SECONDS"; do
   case "$n" in "" | *[!0-9]*) die "numeric env expected, got '$n'" ;; esac
@@ -55,6 +60,9 @@ done
 [ "$POLL_SECONDS" -gt 0 ] || die "POLL_SECONDS must be > 0"
 
 paths=$(printf '%s\n' "${WATCH_PATHS:-}" | tr ',' '\n' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//' | grep -v '^$' || true)
+if [ -z "$paths" ] && [ "$DEPLOYED_BY_CALLER" != true ] && [ -z "$VERSION_URL" ] && [ "$SETTLE_SECONDS" -eq 0 ]; then
+  die "WATCH_PATHS is empty and nothing else confirms the dev deploy: list the GitOps files Flux updates (dev_watch_paths), or, if this repo deploys dev itself, set dev_deployed_by_caller: true, dev_version_url or dev_settle_seconds > 0"
+fi
 
 elapsed=0
 tick() {
@@ -142,7 +150,7 @@ else
     summary "**Dev deploy NOT confirmed: fixed-wait fallback used.** Flux committed main-${RUN_NUMBER} (or newer); with no \`dev_version_url\` set, waited ${settle}s for the rollout and assumed it finished. Smoke may have run against the previous build if the rollout was slow."
   else
     log "no VERSION_URL; allowing ${settle}s after the caller's own deploy"
-    summary "Dev deploy done by the caller (no \`dev_watch_paths\`, so no Flux wait); with no \`dev_version_url\` set, waited ${settle}s and assumed it is serving."
+    summary "**Dev deploy not confirmed by Flux:** no \`dev_watch_paths\`, so the caller's own deploy is trusted; with no \`dev_version_url\` set, waited ${settle}s and assumed it is serving."
   fi
   sleep "$settle"
 fi
