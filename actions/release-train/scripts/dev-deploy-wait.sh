@@ -10,8 +10,8 @@
 # WATCH_PATHS file must name main-<n> with n >= RUN_NUMBER. Empty WATCH_PATHS
 # skips this wait: the caller deployed dev itself before calling (Lambda
 # services, SIG-3193), so there is no Flux commit to wait for. It then needs
-# DEPLOYED_BY_CALLER=true, VERSION_URL or SETTLE_SECONDS > 0, so a Flux caller
-# whose paths came through empty by mistake fails instead. That commit is the
+# DEPLOYED_BY_CALLER=true or VERSION_URL; a settle period alone is not enough,
+# so a Flux caller whose paths came through empty by mistake fails. That commit is the
 # only cluster-side fact readable from GitHub without cluster credentials. Flux
 # then needs up to source (1m) + Kustomization (2m) + HelmRelease (2m) intervals
 # plus the pod rollout to apply it, so the script then:
@@ -60,8 +60,8 @@ done
 [ "$POLL_SECONDS" -gt 0 ] || die "POLL_SECONDS must be > 0"
 
 paths=$(printf '%s\n' "${WATCH_PATHS:-}" | tr ',' '\n' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//' | grep -v '^$' || true)
-if [ -z "$paths" ] && [ "$DEPLOYED_BY_CALLER" != true ] && [ -z "$VERSION_URL" ] && [ "$SETTLE_SECONDS" -eq 0 ]; then
-  die "WATCH_PATHS is empty and nothing else confirms the dev deploy: list the GitOps files Flux updates (dev_watch_paths), or, if this repo deploys dev itself, set dev_deployed_by_caller: true, dev_version_url or dev_settle_seconds > 0"
+if [ -z "$paths" ] && [ "$DEPLOYED_BY_CALLER" != true ] && [ -z "$VERSION_URL" ]; then
+  die "WATCH_PATHS is empty: list the GitOps files Flux updates for this repo's dev services (dev_watch_paths), or, if this repo deploys dev itself before calling, set dev_deployed_by_caller: true or dev_version_url. A settle period alone does not count."
 fi
 
 elapsed=0

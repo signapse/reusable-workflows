@@ -72,16 +72,17 @@ on:
           (e.g. workloads/dev/signstream-api/helmrelease-patch.yaml).
           Leave empty when the caller deploys dev itself before calling (Lambda
           services): the Flux wait is skipped and only dev_version_url or
-          dev_settle_seconds apply. Empty also needs dev_deployed_by_caller,
-          dev_version_url or dev_settle_seconds > 0, so paths that came
-          through empty by mistake fail.
+          dev_settle_seconds apply. Empty also needs dev_deployed_by_caller
+          or dev_version_url (a settle period alone does not count), so paths
+          that came through empty by mistake fail.
         required: false
         type: string
         default: ''
       dev_deployed_by_caller:
         description: >-
           true when the caller deployed dev itself before calling (Lambda
-          services) and passes no dev_watch_paths. Lets dev_settle_seconds be 0.
+          services) and passes no dev_watch_paths. Empty dev_watch_paths
+          fails without it unless dev_version_url is set.
         required: false
         type: boolean
         default: false

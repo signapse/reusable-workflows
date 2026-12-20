@@ -180,8 +180,8 @@ serve() {
 
 # A caller that deploys dev itself before calling (Lambda, SIG-3193) has no
 # GitOps file to watch: the Flux wait is skipped, the rest runs as usual.
-@test "empty WATCH_PATHS with a settle period skips the Flux wait and settles" {
-  export WATCH_PATHS=" , "
+@test "empty WATCH_PATHS with DEPLOYED_BY_CALLER=true skips the Flux wait and settles" {
+  export WATCH_PATHS=" , " DEPLOYED_BY_CALLER=true
   run "$SCRIPT"
   [ "$status" -eq 0 ]
   [ ! -f "$TMP/count/urls" ]
@@ -208,14 +208,23 @@ serve() {
   grep -q 'not confirmed by Flux' "$GITHUB_STEP_SUMMARY"
 }
 
-# A Flux caller whose paths came through empty by mistake must not pass unchecked.
-@test "empty WATCH_PATHS with nothing else to confirm the deploy is a configuration error" {
-  export WATCH_PATHS=" , " SETTLE_SECONDS=0
+# A Flux caller whose paths came through empty by mistake must not pass
+# unchecked, even with the default settle period.
+@test "empty WATCH_PATHS with only a settle period is a configuration error" {
+  export WATCH_PATHS=" , "
   run "$SCRIPT"
   [ "$status" -ne 0 ]
   [[ "$output" == *"WATCH_PATHS is empty"* ]]
   [[ "$output" == *"dev_deployed_by_caller"* ]]
   [ ! -f "$TMP/count/urls" ]
+  [ ! -f "$TMP/count/sleeps" ]
+}
+
+@test "empty WATCH_PATHS with settle 0 and nothing else is a configuration error" {
+  export WATCH_PATHS="" SETTLE_SECONDS=0
+  run "$SCRIPT"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"WATCH_PATHS is empty"* ]]
 }
 
 @test "DEPLOYED_BY_CALLER must be true or false" {
