@@ -1,0 +1,121 @@
+name: Frontend Security
+
+# The security checks of frontend-ci-v2.yml on their own: the dependency
+# audit and Gitleaks. For frontend repos that run their own lint, tests and
+# build. Super-Linter only runs Gitleaks here because no other VALIDATE_* is
+# set; frontend-ci-v2 can't do that, as super-lint.yml sets VALIDATE_*=false.
+
+on:
+  workflow_call:
+    inputs:
+      node-version:
+        description: 'Node.js version to use'
+        required: false
+        type: string
+        default: '20'
+
+      package-manager:
+        description: 'Package manager (npm, yarn, pnpm)'
+        required: false
+        type: string
+        default: 'npm'
+
+      audit-args:
+        description: >-
+          Extra args appended verbatim to the package manager's audit command,
+          as in frontend-ci-v2.yml. To gate on production dependencies only:
+          npm '--omit=dev'; pnpm '--prod'; Yarn Modern '--environment production';
+          Yarn Classic '--groups dependencies'.
+        required: false
+        type: string
+        default: ''
+
+    secrets:
+      private_modules_token:
+        description: 'Token for private package registries, as in frontend-ci-v2.yml.'
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  dependency-audit:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ inputs.node-version }}
+          cache: ${{ inputs.package-manager }}
+
+      - name: Install dependencies (npm)
+        if: inputs.package-manager == 'npm'
+        env:
+          NPM_TOKEN: ${{ secrets.private_modules_token }}
+        run: npm ci
+
+      - name: Install dependencies (yarn)
+        if: inputs.package-manager == 'yarn'
+        env:
+          NPM_TOKEN: ${{ secrets.private_modules_token }}
+          YARN_NPM_AUTH_TOKEN: ${{ secrets.private_modules_token }}
+        run: yarn install --frozen-lockfile
+
+      - name: Install dependencies (pnpm)
+        if: inputs.package-manager == 'pnpm'
+        env:
+          NPM_TOKEN: ${{ secrets.private_modules_token }}
+        run: |
+          corepack enable
+          pnpm install --frozen-lockfile
+
+      - name: Security audit (npm)
+        if: inputs.package-manager == 'npm'
+        env:
+          AUDIT_ARGS: ${{ inputs.audit-args }}
+        run: |
+          set -euo pipefail
+          read -r -a audit_args <<< "${AUDIT_ARGS:-}"
+          npm audit --audit-level=high "${audit_args[@]}"
+
+      - name: Security audit (yarn)
+        if: inputs.package-manager == 'yarn'
+        env:
+          AUDIT_ARGS: ${{ inputs.audit-args }}
+        run: |
+          YARN_MAJOR=$(yarn --version | cut -d. -f1)
+          read -r -a audit_args <<< "${AUDIT_ARGS:-}"
+          if [ "$YARN_MAJOR" -ge 2 ]; then
+            yarn npm audit --severity high "${audit_args[@]}"
+          else
+            yarn audit --level high "${audit_args[@]}"
+          fi
+
+      - name: Security audit (pnpm)
+        if: inputs.package-manager == 'pnpm'
+        env:
+          AUDIT_ARGS: ${{ inputs.audit-args }}
+        run: |
+          set -euo pipefail
+          read -r -a audit_args <<< "${AUDIT_ARGS:-}"
+          pnpm audit --audit-level high "${audit_args[@]}"
+
+  gitleaks:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # Super-Linter diffs against the default branch
+
+      - name: Gitleaks (Super-Linter)
+        uses: super-linter/super-linter@12150456a73e248bdc94d0794898f94e23127c88 # v7
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VALIDATE_ALL_CODEBASE: false
+          DEFAULT_BRANCH: main
+          LOG_LEVEL: NOTICE
+          VALIDATE_GITLEAKS: true

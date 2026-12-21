@@ -15,7 +15,8 @@ This repository provides a shared foundation of reusable workflows that individu
 ├── deploy-eks-helm.yml             # Deploy to EKS using Helm charts
 ├── build-and-deploy-lambda.yml     # Build and deploy Lambda functions
 ├── super-lint.yml                  # Code linting with Super-Linter
-└── frontend-ci-v2.yml              # Frontend CI pipeline for Next.js/React
+├── frontend-ci-v2.yml              # Frontend CI pipeline for Next.js/React
+└── frontend-security.yml           # Frontend dependency audit + Gitleaks only
 
 examples/
 ├── hub-platform-deployment.yml                    # Hub Platform release workflow
@@ -476,6 +477,26 @@ jobs:
 | `disable-jscpd` | boolean | `false` | Disable JSCPD |
 | `disable-gitleaks` | boolean | `false` | Disable Gitleaks |
 | `extra-super-linter-env` | string | `''` | Extra Super-Linter env vars |
+
+### 6b. Frontend Security (`frontend-security.yml`)
+
+Just the security checks of `frontend-ci-v2.yml`: the dependency audit (fails on high or critical) and Gitleaks. Use it in frontend repos that run their own lint, tests and build.
+
+```yaml
+jobs:
+  security:
+    uses: signapse/reusable-workflows/.github/workflows/frontend-security.yml@main
+    with:
+      audit-args: '--omit=dev'   # optional: gate on production dependencies only
+```
+
+| Input | Type | Default | Description |
+|-------|------|---------|-------------|
+| `node-version` | string | `'20'` | Node.js version |
+| `package-manager` | string | `'npm'` | `npm`, `yarn`, or `pnpm` |
+| `audit-args` | string | `''` | Extra args for the audit command, as in `frontend-ci-v2.yml` |
+
+Secret `private_modules_token` is optional, as in `frontend-ci-v2.yml`.
 
 ### 7. Migration Safety (`migration-safety.yml`)
 
