@@ -1,0 +1,77 @@
+name: Frontend Security
+
+# The security checks of frontend-ci-v2.yml on their own: the npm dependency
+# audit and Gitleaks. For frontend repos that run their own lint, tests and
+# build. Super-Linter only runs Gitleaks here because no other VALIDATE_* is
+# set; frontend-ci-v2 can't do that, as super-lint.yml sets VALIDATE_*=false.
+
+on:
+  workflow_call:
+    inputs:
+      node-version:
+        description: 'Node.js version to use'
+        required: false
+        type: string
+        default: '20'
+
+      audit-args:
+        description: >-
+          Extra args appended verbatim to npm audit,
+          as in frontend-ci-v2.yml. '--omit=dev' gates on production
+          dependencies only.
+        required: false
+        type: string
+        default: ''
+
+    secrets:
+      private_modules_token:
+        description: 'Token for private package registries, as in frontend-ci-v2.yml.'
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  dependency-audit:
+    runs-on: ubuntu-latest
+    # ponytail: npm only, the one manager a caller uses. Add yarn/pnpm when a
+    # repo on them calls this (see frontend-ci-v2.yml).
+    env:
+      NPM_TOKEN: ${{ secrets.private_modules_token }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ inputs.node-version }}
+          cache: npm
+
+      # No lifecycle scripts: they would see NPM_TOKEN, and the audit needs none.
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Security audit
+        env:
+          AUDIT_ARGS: ${{ inputs.audit-args }}
+        run: |
+          set -euo pipefail
+          read -r -a audit_args <<< "${AUDIT_ARGS:-}"
+          npm audit --audit-level=high "${audit_args[@]}"
+
+  gitleaks:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # Super-Linter diffs against the default branch
+
+      - name: Gitleaks (Super-Linter)
+        uses: super-linter/super-linter@12150456a73e248bdc94d0794898f94e23127c88 # v7
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VALIDATE_ALL_CODEBASE: false
+          LOG_LEVEL: NOTICE
+          VALIDATE_GITLEAKS: true
