@@ -480,7 +480,7 @@ jobs:
 
 ### 6b. Frontend Security (`frontend-security.yml`)
 
-Just the security checks of `frontend-ci-v2.yml`: the dependency audit (fails on high or critical) and Gitleaks. Use it in frontend repos that run their own lint, tests and build.
+Just the security checks of `frontend-ci-v2.yml`: the npm dependency audit (fails on high or critical) and Gitleaks. Use it in frontend repos that run their own lint, tests and build.
 
 ```yaml
 jobs:
@@ -493,10 +493,9 @@ jobs:
 | Input | Type | Default | Description |
 |-------|------|---------|-------------|
 | `node-version` | string | `'20'` | Node.js version |
-| `package-manager` | string | `'npm'` | `npm`, `yarn`, or `pnpm` |
-| `audit-args` | string | `''` | Extra args for the audit command, as in `frontend-ci-v2.yml` |
+| `audit-args` | string | `''` | Extra args for `npm audit`, as in `frontend-ci-v2.yml` |
 
-Secret `private_modules_token` is optional, as in `frontend-ci-v2.yml`.
+Secret `private_modules_token` is optional, as in `frontend-ci-v2.yml`. npm only for now; yarn and pnpm repos stay on `frontend-ci-v2.yml`.
 
 ### 7. Migration Safety (`migration-safety.yml`)
 
