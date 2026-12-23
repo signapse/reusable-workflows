@@ -308,7 +308,7 @@ jobs:
               --function-name "${{ inputs.function_name }}" \
               --s3-bucket "${{ steps.upload-s3.outputs.s3_bucket }}" \
               --s3-key "${{ steps.upload-s3.outputs.s3_key }}" \
-              --publish=${{ inputs.publish_version }} \
+              ${{ inputs.publish_version && '--publish' || '--no-publish' }} \
               --architectures ${{ inputs.architecture }} \
               --output json > /tmp/update-result.json
           else
@@ -316,7 +316,7 @@ jobs:
             aws lambda update-function-code \
               --function-name "${{ inputs.function_name }}" \
               --zip-file fileb:///tmp/lambda-deployment.zip \
-              --publish=${{ inputs.publish_version }} \
+              ${{ inputs.publish_version && '--publish' || '--no-publish' }} \
               --architectures ${{ inputs.architecture }} \
               --output json > /tmp/update-result.json
           fi
