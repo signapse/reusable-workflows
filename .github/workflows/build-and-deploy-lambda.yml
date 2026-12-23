@@ -152,7 +152,7 @@ jobs:
   deploy:
     runs-on: ubuntu-latest
     outputs:
-      version: ${{ steps.update-function.outputs.version }}
+      version: ${{ steps.publish-version.outputs.version }}
       zip_size: ${{ steps.create-package.outputs.zip_size }}
 
     steps:
@@ -308,7 +308,7 @@ jobs:
               --function-name "${{ inputs.function_name }}" \
               --s3-bucket "${{ steps.upload-s3.outputs.s3_bucket }}" \
               --s3-key "${{ steps.upload-s3.outputs.s3_key }}" \
-              ${{ inputs.publish_version && '--publish' || '--no-publish' }} \
+              --no-publish \
               --architectures ${{ inputs.architecture }} \
               --output json > /tmp/update-result.json
           else
@@ -316,17 +316,15 @@ jobs:
             aws lambda update-function-code \
               --function-name "${{ inputs.function_name }}" \
               --zip-file fileb:///tmp/lambda-deployment.zip \
-              ${{ inputs.publish_version && '--publish' || '--no-publish' }} \
+              --no-publish \
               --architectures ${{ inputs.architecture }} \
               --output json > /tmp/update-result.json
           fi
 
-          # Extract version
-          VERSION=$(jq -r '.Version' /tmp/update-result.json)
-          echo "version=$VERSION" >> $GITHUB_OUTPUT
+          echo "code_sha256=$(jq -r '.CodeSha256' /tmp/update-result.json)" >> $GITHUB_OUTPUT
 
           echo ""
-          echo "✅ Function updated to version: $VERSION"
+          echo "✅ Function code updated"
 
       - name: Wait for function update
         run: |
@@ -404,6 +402,28 @@ jobs:
 
           echo "✅ Configuration updated"
 
+      # A published version's configuration is immutable, so publish only after
+      # the configuration update has finished. --code-sha256 refuses to publish
+      # if another deploy has replaced this one's code in the meantime.
+      - name: Publish version
+        id: publish-version
+        env:
+          FUNCTION_NAME: ${{ inputs.function_name }}
+          PUBLISH_VERSION: ${{ inputs.publish_version }}
+          CODE_SHA256: ${{ steps.update-function.outputs.code_sha256 }}
+        run: |
+          VERSION='$LATEST'
+          if [ "$PUBLISH_VERSION" = "true" ]; then
+            aws lambda wait function-updated-v2 --function-name "$FUNCTION_NAME"
+            VERSION=$(aws lambda publish-version \
+              --function-name "$FUNCTION_NAME" \
+              --code-sha256 "$CODE_SHA256" \
+              --query Version \
+              --output text)
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "✅ Version: $VERSION"
+
       - name: Update alias
         if: inputs.update_alias != ''
         run: |
@@ -421,16 +441,16 @@ jobs:
             aws lambda update-alias \
               --function-name "${{ inputs.function_name }}" \
               --name "${{ inputs.update_alias }}" \
-              --function-version "${{ steps.update-function.outputs.version }}"
+              --function-version '${{ steps.publish-version.outputs.version }}'
           else
             echo "Creating new alias..."
             aws lambda create-alias \
               --function-name "${{ inputs.function_name }}" \
               --name "${{ inputs.update_alias }}" \
-              --function-version "${{ steps.update-function.outputs.version }}"
+              --function-version '${{ steps.publish-version.outputs.version }}'
           fi
 
-          echo "✅ Alias updated to version ${{ steps.update-function.outputs.version }}"
+          echo "✅ Alias updated to version ${{ steps.publish-version.outputs.version }}"
 
       - name: Test function
         id: test-function
@@ -456,7 +476,7 @@ jobs:
           {
             "function_name": "${{ inputs.function_name }}",
             "runtime": "${{ inputs.runtime }}",
-            "version": "${{ steps.update-function.outputs.version }}",
+            "version": "${{ steps.publish-version.outputs.version }}",
             "zip_size_bytes": ${{ steps.create-package.outputs.zip_size }},
             "s3_bucket": "${{ steps.upload-s3.outputs.s3_bucket || 'N/A' }}",
             "s3_key": "${{ steps.upload-s3.outputs.s3_key || 'N/A' }}",
@@ -487,7 +507,7 @@ jobs:
           echo "=========================================="
           echo "Function: ${{ inputs.function_name }}"
           echo "Runtime: ${{ inputs.runtime }}"
-          echo "Version: ${{ steps.update-function.outputs.version }}"
+          echo "Version: ${{ steps.publish-version.outputs.version }}"
           echo "Package Size: $(echo "scale=2; ${{ steps.create-package.outputs.zip_size }} / 1024 / 1024" | bc)MB"
           echo "Region: ${{ inputs.aws_region }}"
           echo "Commit: ${{ github.sha }}"
