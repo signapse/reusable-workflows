@@ -35,6 +35,7 @@ name: Main Push · dev smoke and QA hand-off (reusable)
 #         build_result: ${{ needs.build.result }}
 #         dev_watch_paths: workloads/dev/signstream-api/helmrelease-patch.yaml
 #         read_app_id: ${{ vars.PIPELINE_READ_APP_ID }}
+#         product: signstream-portal-api   # optional: only this product's tests
 #       # Pass secrets by name, never `inherit`: this workflow, and signapse-e2e
 #       # behind it, then see only what they need.
 #       secrets:
@@ -48,6 +49,8 @@ name: Main Push · dev smoke and QA hand-off (reusable)
 #         E2E_DEV_WEBSITE_PLUGIN_USER_PASSWORD: ${{ secrets.E2E_DEV_WEBSITE_PLUGIN_USER_PASSWORD }}
 #         E2E_DEV_WEBSITE_PLUGIN_WIZARD_USER_EMAIL: ${{ secrets.E2E_DEV_WEBSITE_PLUGIN_WIZARD_USER_EMAIL }}
 #         E2E_DEV_WEBSITE_PLUGIN_WIZARD_USER_PASSWORD: ${{ secrets.E2E_DEV_WEBSITE_PLUGIN_WIZARD_USER_PASSWORD }}
+#         E2E_DEV_SIGNSTREAM_SMOKE_PUBLISHABLE_KEY: ${{ secrets.E2E_DEV_SIGNSTREAM_SMOKE_PUBLISHABLE_KEY }}
+#         E2E_DEV_SIGNSTREAM_SMOKE_SECRET_KEY: ${{ secrets.E2E_DEV_SIGNSTREAM_SMOKE_SECRET_KEY }}
 #         E2E_LINEAR_API_KEY: ${{ secrets.E2E_LINEAR_API_KEY }}
 #
 # The "Dev smoke verdict" job name is what other repos' runs look for when a
@@ -117,6 +120,14 @@ on:
         required: false
         type: string
         default: '@smoke'
+      product:
+        description: >-
+          Optional signapse-e2e product tag without the @ (website-plugin,
+          signstream-portal-api): the suite then runs only that product's
+          smoke_grep tests. Empty runs every product's, as before.
+        required: false
+        type: string
+        default: ''
       linear_team_key:
         description: 'Linear team key, alphanumeric'
         required: false
@@ -174,6 +185,10 @@ on:
       E2E_DEV_WEBSITE_PLUGIN_WIZARD_USER_EMAIL:
         required: false
       E2E_DEV_WEBSITE_PLUGIN_WIZARD_USER_PASSWORD:
+        required: false
+      E2E_DEV_SIGNSTREAM_SMOKE_PUBLISHABLE_KEY:
+        required: false
+      E2E_DEV_SIGNSTREAM_SMOKE_SECRET_KEY:
         required: false
       E2E_LINEAR_API_KEY:
         required: false
@@ -310,6 +325,7 @@ jobs:
     with:
       environment: dev
       grep: ${{ inputs.smoke_grep }}
+      product: ${{ inputs.product }}
     # Only what the suite reads for a called dev run (E2E_<ENV>_* + Linear),
     # never `inherit`. signapse-e2e must declare these under
     # on.workflow_call.secrets for explicit passing to be accepted.
@@ -321,6 +337,8 @@ jobs:
       E2E_DEV_WEBSITE_PLUGIN_USER_PASSWORD: ${{ secrets.E2E_DEV_WEBSITE_PLUGIN_USER_PASSWORD }}
       E2E_DEV_WEBSITE_PLUGIN_WIZARD_USER_EMAIL: ${{ secrets.E2E_DEV_WEBSITE_PLUGIN_WIZARD_USER_EMAIL }}
       E2E_DEV_WEBSITE_PLUGIN_WIZARD_USER_PASSWORD: ${{ secrets.E2E_DEV_WEBSITE_PLUGIN_WIZARD_USER_PASSWORD }}
+      E2E_DEV_SIGNSTREAM_SMOKE_PUBLISHABLE_KEY: ${{ secrets.E2E_DEV_SIGNSTREAM_SMOKE_PUBLISHABLE_KEY }}
+      E2E_DEV_SIGNSTREAM_SMOKE_SECRET_KEY: ${{ secrets.E2E_DEV_SIGNSTREAM_SMOKE_SECRET_KEY }}
       E2E_LINEAR_API_KEY: ${{ secrets.E2E_LINEAR_API_KEY }}
 
   verdict:

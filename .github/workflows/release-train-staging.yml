@@ -37,6 +37,7 @@ name: Release Train staging tests (reusable)
 #       tickets: ${{ needs.train.outputs.rc_tickets }}
 #       release_tag: ${{ needs.train.outputs.release_tag }}
 #       slack_channel: '#signstream-releases'
+#       product: signstream-portal-api   # optional: only this product's tests
 #     secrets:
 #       LINEAR_API_KEY: ${{ secrets.LINEAR_API_KEY }}
 #       SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
@@ -47,6 +48,8 @@ name: Release Train staging tests (reusable)
 #       E2E_STAGING_WEBSITE_PLUGIN_USER_PASSWORD: ${{ secrets.E2E_STAGING_WEBSITE_PLUGIN_USER_PASSWORD }}
 #       E2E_STAGING_WEBSITE_PLUGIN_WIZARD_USER_EMAIL: ${{ secrets.E2E_STAGING_WEBSITE_PLUGIN_WIZARD_USER_EMAIL }}
 #       E2E_STAGING_WEBSITE_PLUGIN_WIZARD_USER_PASSWORD: ${{ secrets.E2E_STAGING_WEBSITE_PLUGIN_WIZARD_USER_PASSWORD }}
+#       E2E_STAGING_SIGNSTREAM_SMOKE_PUBLISHABLE_KEY: ${{ secrets.E2E_STAGING_SIGNSTREAM_SMOKE_PUBLISHABLE_KEY }}
+#       E2E_STAGING_SIGNSTREAM_SMOKE_SECRET_KEY: ${{ secrets.E2E_STAGING_SIGNSTREAM_SMOKE_SECRET_KEY }}
 #       E2E_LINEAR_API_KEY: ${{ secrets.E2E_LINEAR_API_KEY }}
 #
 # Re-runs: "Re-run failed jobs" re-runs the suite and the verdict. The verdict
@@ -74,6 +77,15 @@ on:
         description: 'Repo channel for the failure alert (required: a failure without an alert fails the job).'
         required: true
         type: string
+      product:
+        description: >-
+          Optional signapse-e2e product tag without the @ (website-plugin,
+          signstream-portal-api): the suite then runs that product's @smoke
+          tests and those of the tickets' tests that carry the tag, with no
+          Linear label scoping. Empty keeps the scope described above.
+        required: false
+        type: string
+        default: ''
     secrets:
       LINEAR_API_KEY:
         required: true
@@ -93,6 +105,10 @@ on:
       E2E_STAGING_WEBSITE_PLUGIN_WIZARD_USER_EMAIL:
         required: false
       E2E_STAGING_WEBSITE_PLUGIN_WIZARD_USER_PASSWORD:
+        required: false
+      E2E_STAGING_SIGNSTREAM_SMOKE_PUBLISHABLE_KEY:
+        required: false
+      E2E_STAGING_SIGNSTREAM_SMOKE_SECRET_KEY:
         required: false
       E2E_LINEAR_API_KEY:
         required: false
@@ -116,6 +132,7 @@ jobs:
     with:
       environment: staging
       tickets: ${{ inputs.tickets }}
+      product: ${{ inputs.product }}
     # Only what the suite reads for a called staging run (E2E_STAGING_* +
     # Linear for its label scoping), never `inherit`. signapse-e2e must
     # declare these under on.workflow_call.secrets.
@@ -127,6 +144,8 @@ jobs:
       E2E_STAGING_WEBSITE_PLUGIN_USER_PASSWORD: ${{ secrets.E2E_STAGING_WEBSITE_PLUGIN_USER_PASSWORD }}
       E2E_STAGING_WEBSITE_PLUGIN_WIZARD_USER_EMAIL: ${{ secrets.E2E_STAGING_WEBSITE_PLUGIN_WIZARD_USER_EMAIL }}
       E2E_STAGING_WEBSITE_PLUGIN_WIZARD_USER_PASSWORD: ${{ secrets.E2E_STAGING_WEBSITE_PLUGIN_WIZARD_USER_PASSWORD }}
+      E2E_STAGING_SIGNSTREAM_SMOKE_PUBLISHABLE_KEY: ${{ secrets.E2E_STAGING_SIGNSTREAM_SMOKE_PUBLISHABLE_KEY }}
+      E2E_STAGING_SIGNSTREAM_SMOKE_SECRET_KEY: ${{ secrets.E2E_STAGING_SIGNSTREAM_SMOKE_SECRET_KEY }}
       E2E_LINEAR_API_KEY: ${{ secrets.E2E_LINEAR_API_KEY }}
 
   verdict:

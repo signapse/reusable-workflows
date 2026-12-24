@@ -42,3 +42,40 @@ assert_has_website_plugin() {
 @test "release-train-prod forwards every E2E secret it accepts" {
   assert_forwards_all "$WF/release-train-prod.yml"
 }
+
+assert_has_signstream() {
+  for name in PUBLISHABLE_KEY SECRET_KEY; do
+    forwarded "$1" | grep -qx "E2E_${2}_SIGNSTREAM_SMOKE_${name}" || { echo "missing E2E_${2}_SIGNSTREAM_SMOKE_${name}"; return 1; }
+  done
+}
+
+# Each pipeline takes an optional product input and hands it to the suite, so
+# a product's pipeline runs only that product's tests (signapse-e2e#167).
+assert_passes_product() {
+  grep -qx '      product:' "$1" || { echo "no product input"; return 1; }
+  grep -qx '      product: ${{ inputs.product }}' "$1" || { echo "product not passed to the suite"; return 1; }
+}
+
+@test "main-push-dev forwards the dev SignStream smoke key pair" {
+  assert_has_signstream "$WF/main-push-dev.yml" DEV
+}
+
+@test "release-train-staging forwards the staging SignStream smoke key pair" {
+  assert_has_signstream "$WF/release-train-staging.yml" STAGING
+}
+
+@test "release-train-prod forwards the prod SignStream smoke key pair" {
+  assert_has_signstream "$WF/release-train-prod.yml" PROD
+}
+
+@test "main-push-dev passes product to the suite" {
+  assert_passes_product "$WF/main-push-dev.yml"
+}
+
+@test "release-train-staging passes product to the suite" {
+  assert_passes_product "$WF/release-train-staging.yml"
+}
+
+@test "release-train-prod passes product to the suite" {
+  assert_passes_product "$WF/release-train-prod.yml"
+}
