@@ -114,7 +114,7 @@ jobs:
           aws lambda update-function-code \
             --function-name "$SERVICE_NAME" \
             --image-uri "${{ inputs.image_uri }}" \
-            --publish
+            --publish > /dev/null
 
           echo "✅ Lambda function updated"
 
