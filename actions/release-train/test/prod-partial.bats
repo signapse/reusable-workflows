@@ -18,6 +18,10 @@ setup() {
   cat > "$TMP/stub/gh" <<'EOS'
 #!/usr/bin/env bash
 set -euo pipefail
+case "$2" in */jobs)
+  [ -f "$TMP/awaiting" ] && n="Check a prod approver approved this deploy" || n=Deploy
+  jq -nc --arg n "$n" '{jobs: [{steps: [{name: $n, conclusion: "failure"}]}]}'; exit 0 ;;
+esac
 id=$(sed -E 's#.*/actions/runs/([0-9]+)$#\1#' <<< "$2")
 n=$(cat "$TMP/polls-$id" 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" > "$TMP/polls-$id"
 line=$(sed -n "${n}p" "$TMP/run-$id"); [ -n "$line" ] || line=$(tail -n 1 "$TMP/run-$id")
@@ -110,4 +114,29 @@ field() { tail -n1 <<< "$output" | jq -r "$@"; }
 @test "bad input exits 1" {
   TO_DEPLOY='nope' partial
   [ "$status" -eq 1 ]
+}
+
+@test "one moved, the next was never approved: awaiting, not a partial Deployment" {
+  tags true false
+  export RUNS='[{"service":"api","run_id":1,"conclusion":"success"},{"service":"ws","run_id":2,"conclusion":"awaiting_approval"}]'
+  partial
+  [ "$(field .state)" = awaiting ]
+  [ "$(field -c .moved)" = '["api"]' ]
+  [[ "$(field .reason)" == *"no Prod approver approved ws"* ]]
+}
+
+@test "a run followed here that ends waiting for approval: awaiting too" {
+  tags true false
+  touch "$TMP/awaiting"
+  printf 'queued \ncompleted failure\n' > "$TMP/run-2"
+  export RUNS='[{"service":"api","run_id":1,"conclusion":"success"},{"service":"ws","run_id":2,"conclusion":""}]'
+  partial
+  [ "$(field .state)" = awaiting ]
+}
+
+@test "never approved and nothing moved: none" {
+  tags false false
+  export RUNS='[{"service":"api","run_id":1,"conclusion":"awaiting_approval"}]'
+  partial
+  [ "$(field .state)" = none ]
 }

@@ -13,6 +13,9 @@
 #   3. state:
 #        none     no dispatched service runs TAG: prod is unchanged
 #        partial  moved = the dispatched services that run TAG
+#        awaiting some moved, then a service was never approved
+#                 (lib/approval.sh). Not a failed Deployment: nothing is
+#                 rolled back, and the next train run asks again
 #        unknown  the tags could not be read, or a run is still going (or was
 #                 never correlated) and its service does not run TAG yet: it
 #                 may still move. Never guessed: no automatic rollback, a
@@ -33,6 +36,8 @@
 
 # shellcheck source=SCRIPTDIR/../lib/common.sh
 source "$(dirname "$0")/../lib/common.sh"
+# shellcheck source=SCRIPTDIR/../lib/approval.sh
+source "$(dirname "$0")/../lib/approval.sh"
 
 need gh
 need jq
@@ -70,6 +75,7 @@ while [ -n "$open" ]; do
     if st=$(gh api "repos/${K8S_REPO}/actions/runs/${id}" --jq '[.status, (.conclusion // "")] | join(" ")' 2> /dev/null); then
       if [ "${st%% *}" = completed ]; then
         c="${st#* }"
+        if [ "$c" = failure ] && awaiting_approval "$K8S_REPO" "$id"; then c=awaiting_approval; fi
         log "deploy-prod run ${id} finished: ${c}"
         runs=$(jq -c --arg id "$id" --arg c "${c:-unknown}" 'map(if (.run_id | tostring) == $id then .conclusion = $c else . end)' <<< "$runs")
       fi
@@ -100,4 +106,6 @@ if [ -n "$open" ]; then
   out unknown "$moved" "deploy-prod for ${open} has not finished (or its run was never found), so it may still move to ${TAG}$( [ "$moved" = '[]' ] || jq -r '"; already on it: " + join(", ")' <<< "$moved")"
 fi
 [ "$moved" != '[]' ] || out none '[]' "no dispatched service runs ${TAG}: prod is unchanged"
+waiting=$(jq -r '[.[] | select(.conclusion == "awaiting_approval") | .service] | join(", ")' <<< "$runs")
+[ -z "$waiting" ] || out awaiting "$moved" "$(jq -r 'join(", ")' <<< "$moved") already run ${TAG}, but no Prod approver approved ${waiting} in time"
 out partial "$moved" "$(jq -r 'join(", ")' <<< "$moved") already run ${TAG}"

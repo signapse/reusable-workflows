@@ -37,7 +37,7 @@ The people in the Slack `@release-clickers` group, the only ones allowed to star
 _Avoid_: release-clickers
 
 **Prod approvers**:
-The GitHub team `prod-approvers`, the required reviewers on the `prod-apply` environment (prod Terraform applies) and the k8s `prod` environment (prod deploys). An automatic rollback runs in the `prod-rollback` environment and never waits for them.
+The GitHub team `prod-approvers`, who approve prod Terraform applies and the k8s prod deploys the release train starts. Both workflows check for one themselves; GitHub has no required reviewers for private repos on our plan. An automatic rollback runs in the `prod-rollback` environment and never waits for them.
 _Avoid_: releasers team, `tech`
 
 **Rollout**:

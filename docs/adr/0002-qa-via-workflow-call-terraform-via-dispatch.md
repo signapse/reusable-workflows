@@ -9,7 +9,7 @@ Before Promotion to each environment, the pipeline plans and applies the product
 
 - **dev** applies whatever the plan holds.
 - **staging** applies everything except a destroy or replace of a stateful resource type (databases, buckets and the like, a short explicit list in signapse-core-terraform), which blocks.
-- **prod** blocks on any destroy or replace, and every prod apply waits for approval in the `prod-apply` GitHub environment. Its required reviewers are the GitHub team `prod-approvers` (the Prod approvers), which also approves k8s prod deploys (the `prod` environment). Automatic rollbacks run in a separate `prod-rollback` environment with no reviewers, so they never wait.
+- **prod** blocks on any destroy or replace, and every prod apply waits for approval in the `prod-apply` GitHub environment. Its required reviewers are the GitHub team `prod-approvers` (the Prod approvers), which also approves the k8s prod deploys the release train starts (checked by signapse-core-k8s's `deploy-prod.yml`, not by its `prod` environment). Automatic rollbacks run in a separate `prod-rollback` environment with no reviewers, so they never wait.
 
 Infrastructure therefore always reaches an environment before the code that needs it. An unapplied Terraform change carrying a ticket's ID blocks that ticket's Promotion.
 

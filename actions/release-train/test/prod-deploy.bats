@@ -9,6 +9,9 @@
 #   extra-run      each dispatch also makes someone else's plain run appear
 #   no-run         a dispatch starts no visible run
 #   dispatch-403   every dispatch fails with 403
+#   approval-<id>  one line per poll of run <id>: `wait` (failed at the approval
+#                  step), `unreadable` (its jobs cannot be read), `running`,
+#                  or a conclusion; the last line repeats
 #   conclusion-<id>  conclusion of run <id> (default success; never = keeps running)
 # Runs get ids 501, 502, ... in order; $TMP/runs.json lists them, newest first.
 # Accepted dispatch bodies go to $TMP/dispatched (one JSON per line).
@@ -57,7 +60,23 @@ if [ "$1" = -X ]; then
 fi
 case "$1" in
   */workflows/*/runs\?*) jq -c '{workflow_runs: .}' "$TMP/runs.json" ;;
+  */actions/runs/*/attempts/*/jobs)
+    id=$(sed -E 's#.*/runs/([0-9]+)/.*#\1#' <<< "$1"); st=$(cat "$TMP/now-$id" 2>/dev/null || true)
+    [ "$st" != unreadable ] || exit 1
+    s=Deploy; [ "$st" != wait ] || s="Check a prod approver approved this deploy"
+    jq -nc --arg s "$s" '{jobs: [{steps: [{name: "Checkout", conclusion: "success"}, {name: $s, conclusion: "failure"}]}]}' ;;
   */actions/runs/*)
+    if [ -f "$TMP/approval-${1##*/}" ]; then
+      id="${1##*/}"; n=$(( $(cat "$TMP/polls-$id" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$TMP/polls-$id"
+      st=$(sed -n "${n}p" "$TMP/approval-$id"); [ -n "$st" ] || st=$(tail -n 1 "$TMP/approval-$id")
+      echo "$st" > "$TMP/now-$id"
+      case "$st" in
+        running) echo '{"status":"in_progress","conclusion":null,"run_attempt":2}' ;;
+        wait | unreadable) echo '{"status":"completed","conclusion":"failure","run_attempt":1}' ;;
+        *) jq -nc --arg c "$st" '{status: "completed", conclusion: $c, run_attempt: 2}' ;;
+      esac
+      exit 0
+    fi
     id="${1##*/}"; c=$(cat "$TMP/conclusion-$id" 2>/dev/null || echo success)
     if [ "$c" = never ]; then echo '{"status":"in_progress","conclusion":null}'
     else jq -nc --arg c "$c" '{status: "completed", conclusion: $c}'; fi ;;
@@ -70,7 +89,7 @@ echo "$1" >> "$TMP/slept"
 EOS
   chmod +x "$TMP/stub/"*
   export GH_TOKEN=x TAG=1.4.0 SERVICES='["signstream-api"]' RUN_KEY=sign-stream-api-42-1-prod
-  export POLL_SECONDS=10 TIMEOUT_SECONDS=60 FIND_TIMEOUT_SECONDS=30
+  export POLL_SECONDS=10 TIMEOUT_SECONDS=60 APPROVAL_TIMEOUT_SECONDS=100 FIND_TIMEOUT_SECONDS=30
 }
 
 teardown() { rm -rf "$TMP"; }
@@ -182,4 +201,52 @@ field() { tail -n1 <<< "$output" | jq -r "$@"; }
   deploy
   [ "$status" -ne 0 ]
   [ ! -s "$TMP/dispatched" ]
+}
+
+@test "approval: waits past the deploy timeout, then follows the approved attempt" {
+  touch "$TMP/details-ok"
+  printf 'wait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nrunning\nrunning\nrunning\nsuccess\n' > "$TMP/approval-501"
+  export SERVICES='["signstream-api","signstream-websocket"]'
+  deploy
+  [ "$(field .ok)" = true ]
+  [ "$(field -c '[.runs[].conclusion]')" = '["success","success"]' ]
+}
+
+@test "approval: ignored, or re-run by someone not listed: awaiting_approval, never failure" {
+  touch "$TMP/details-ok"
+  printf 'wait\nrunning\nwait\n' > "$TMP/approval-501"
+  export SERVICES='["signstream-api","signstream-websocket"]'
+  deploy
+  [ "$status" -eq 0 ]
+  [ "$(field .ok)" = false ]
+  [ "$(field -c '[.runs[].conclusion]')" = '["awaiting_approval"]' ]
+  [[ "$(field .reason)" == *"no Prod approver approved"* ]]
+  [ "$(wc -l < "$TMP/dispatched" | tr -d ' ')" = 1 ]
+  [ "$(wc -l < "$TMP/slept" | tr -d ' ')" = 10 ]   # APPROVAL_TIMEOUT_SECONDS, not restarted by the re-run
+}
+
+@test "approval: approved, then the deploy itself fails: a failed deploy" {
+  touch "$TMP/details-ok"
+  printf 'wait\nrunning\nfailure\n' > "$TMP/approval-501"
+  deploy
+  [ "$(field '.runs[0].conclusion')" = failure ]
+  [[ "$(field .reason)" == *"concluded failure"* ]]
+}
+
+@test "approval: the first service is live, the next is not approved: only the second is waiting" {
+  touch "$TMP/details-ok"
+  echo wait > "$TMP/approval-502"
+  export SERVICES='["signstream-api","signstream-websocket"]'
+  deploy
+  [ "$(field -c '[.runs[].conclusion]')" = '["success","awaiting_approval"]' ]
+}
+
+@test "approval: cannot tell a wait from a failure: retries, never reports failure" {
+  touch "$TMP/details-ok"
+  printf 'unreadable\nunreadable\nwait\nrunning\nsuccess\n' > "$TMP/approval-501"
+  deploy
+  [ "$(field .ok)" = true ]
+  rm "$TMP"/polls-*; echo unreadable > "$TMP/approval-502"
+  deploy
+  [ "$(field '.runs[0].conclusion')" = "" ]
 }

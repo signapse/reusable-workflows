@@ -24,6 +24,12 @@
 # with rollback.yml, so a cancel means a newer deploy or rollback replaced it,
 # and re-dispatching could undo that.
 #
+# A run that failed only because no Prod approver has approved it yet
+# (lib/approval.sh) changed nothing. It is polled until someone re-runs it, for
+# APPROVAL_TIMEOUT_SECONDS; the approved attempt then gets TIMEOUT_SECONDS of
+# its own. Not approved in time: conclusion `awaiting_approval`, no more
+# services are dispatched, and the caller must not treat it as a failed deploy.
+#
 # Env:
 #   TAG              release tag to deploy (required)
 #   SERVICES         JSON array of deploy-prod service names to deploy (required)
@@ -33,6 +39,11 @@
 #   K8S_REF          default main (deploy-prod.yml refuses any other ref)
 #   DEFAULT_TITLE    deploy-prod's display title without run-name (default "Deploy to prod")
 #   TIMEOUT_SECONDS  per service, finding + waiting (default 1800)
+#   APPROVAL_TIMEOUT_SECONDS  per service, for a person to approve (default 1800).
+#                    Keep above APPROVAL_MINUTES in deploy-prod.yml, which
+#                    refuses later approvals: nothing may deploy once the train
+#                    has stopped watching. With the deploys after it, stay
+#                    within GH_TOKEN's hour.
 #   FIND_TIMEOUT_SECONDS  per service, until the run shows up (default 300)
 #   POLL_SECONDS     default 15
 #   GH_TOKEN         actions: write on K8S_REPO (Prodzilla, nothing else)
@@ -41,6 +52,8 @@
 
 # shellcheck source=SCRIPTDIR/../lib/common.sh
 source "$(dirname "$0")/../lib/common.sh"
+# shellcheck source=SCRIPTDIR/../lib/approval.sh
+source "$(dirname "$0")/../lib/approval.sh"
 
 need gh
 need jq
@@ -53,12 +66,13 @@ DEPLOY_WORKFLOW="${DEPLOY_WORKFLOW:-deploy-prod.yml}"
 K8S_REF="${K8S_REF:-main}"
 DEFAULT_TITLE="${DEFAULT_TITLE:-Deploy to prod}"
 TIMEOUT_SECONDS="${TIMEOUT_SECONDS:-1800}"
+APPROVAL_TIMEOUT_SECONDS="${APPROVAL_TIMEOUT_SECONDS:-1800}"
 FIND_TIMEOUT_SECONDS="${FIND_TIMEOUT_SECONDS:-300}"
 POLL_SECONDS="${POLL_SECONDS:-15}"
 
 [[ "$TAG" =~ ^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$ ]] || die "TAG is not a valid image tag: '$TAG'"
 [[ "$RUN_KEY" =~ ^[A-Za-z0-9._:-]{1,60}$ ]] || die "RUN_KEY must be [A-Za-z0-9._:-], at most 60 characters (got '$RUN_KEY')"
-for n in "$TIMEOUT_SECONDS" "$FIND_TIMEOUT_SECONDS" "$POLL_SECONDS"; do
+for n in "$TIMEOUT_SECONDS" "$APPROVAL_TIMEOUT_SECONDS" "$FIND_TIMEOUT_SECONDS" "$POLL_SECONDS"; do
   case "$n" in "" | *[!0-9]*) die "numeric env expected, got '$n'" ;; esac
 done
 [ "$POLL_SECONDS" -gt 0 ] || die "POLL_SECONDS must be > 0"
@@ -165,22 +179,38 @@ find_run() {
 
 # wait_run: sets conclusion; false on timeout.
 wait_run() {
-  local waited=0 run status
+  local waited=0 clock=0 run status rc
   while :; do
+    conclusion=""
     if run=$(gh api "repos/${K8S_REPO}/actions/runs/${run_id}" 2> "$work/err"); then
       status=$(jq -r '.status // ""' <<< "$run")
       if [ "$status" = completed ]; then
         conclusion=$(jq -r '.conclusion // ""' <<< "$run")
-        log "${svc}: run ${run_id} completed: ${conclusion}"
-        return 0
+        rc=1
+        [ "$conclusion" != failure ] || { rc=0; awaiting_approval "$K8S_REPO" "$run_id" "$(jq -r '.run_attempt // 1' <<< "$run")" || rc=$?; }
+        case "$rc" in
+          0)
+            conclusion=awaiting_approval
+            log "${svc}: waiting for a Prod approver to re-run ${run_url} (${clock}s of ${APPROVAL_TIMEOUT_SECONDS}s)"
+            [ "$clock" -lt "$APPROVAL_TIMEOUT_SECONDS" ] || return 0
+            waited=0 ;;
+          1)
+            log "${svc}: run ${run_id} completed: ${conclusion}"
+            return 0 ;;
+          *)
+            conclusion=""
+            log "${svc}: could not tell whether run ${run_id} failed or waits for approval, retrying" ;;
+        esac
+      else
+        log "${svc}: run ${run_id} is ${status:-?} (${waited}s of ${TIMEOUT_SECONDS}s)"
       fi
-      log "${svc}: run ${run_id} is ${status:-?} (${waited}s of ${TIMEOUT_SECONDS}s)"
     else
       log "${svc}: reading run ${run_id} failed, retrying: $(cat "$work/err")"
     fi
     [ "$waited" -lt "$TIMEOUT_SECONDS" ] || return 1
     sleep "$POLL_SECONDS"
     waited=$((waited + POLL_SECONDS))
+    clock=$((clock + POLL_SECONDS))
   done
 }
 
@@ -208,6 +238,7 @@ while IFS= read -r svc; do
     result false "timed out after ${TIMEOUT_SECONDS}s waiting for ${svc}'s deploy (${run_url}); it was NOT cancelled and may still finish"
   fi
   record
+  [ "$conclusion" != awaiting_approval ] || result false "no Prod approver approved ${svc}'s deploy in time (${run_url}), so it did not deploy"
   [ "$conclusion" = success ] || result false "${svc}'s deploy-prod run concluded ${conclusion:-unknown} (${run_url}); prod may run a mix of tags"
 done <<< "$services"
 
