@@ -371,7 +371,7 @@ jobs:
           echo "⚙️  Updating function configuration"
           echo "=========================================="
 
-          UPDATE_CMD="aws lambda update-function-configuration --function-name ${{ inputs.function_name }}"
+          UPDATE_CMD="aws lambda update-function-configuration --query LastUpdateStatus --output text --function-name ${{ inputs.function_name }}"
 
           # Environment variables
           if [ -n "${{ inputs.environment_variables }}" ]; then
@@ -441,13 +441,13 @@ jobs:
             aws lambda update-alias \
               --function-name "${{ inputs.function_name }}" \
               --name "${{ inputs.update_alias }}" \
-              --function-version '${{ steps.publish-version.outputs.version }}'
+              --function-version '${{ steps.publish-version.outputs.version }}' > /dev/null
           else
             echo "Creating new alias..."
             aws lambda create-alias \
               --function-name "${{ inputs.function_name }}" \
               --name "${{ inputs.update_alias }}" \
-              --function-version '${{ steps.publish-version.outputs.version }}'
+              --function-version '${{ steps.publish-version.outputs.version }}' > /dev/null
           fi
 
           echo "✅ Alias updated to version ${{ steps.publish-version.outputs.version }}"

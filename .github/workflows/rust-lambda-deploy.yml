@@ -166,7 +166,7 @@ jobs:
             --function-name "${{ steps.resolve-name.outputs.function_name }}" \
             --s3-bucket ${{ inputs.s3_bucket }} \
             --s3-key ${{ inputs.s3_key }} \
-            --region ${{ inputs.aws_region }}
+            --region ${{ inputs.aws_region }} > /dev/null
           echo "Lambda function updated successfully"
 
       - name: Wait for Lambda update to complete
@@ -186,7 +186,7 @@ jobs:
           aws lambda update-function-configuration \
             --function-name "${FUNC_NAME}" \
             --description "${DESCRIPTION}" \
-            --region ${{ inputs.aws_region }}
+            --region ${{ inputs.aws_region }} > /dev/null
 
           echo "Updated description: ${DESCRIPTION}"
 
@@ -198,11 +198,11 @@ jobs:
         if: ${{ inputs.publish_version }}
         id: publish-version
         run: |
-          RESULT=$(aws lambda publish-version \
+          VERSION=$(aws lambda publish-version \
             --function-name "${{ steps.resolve-name.outputs.function_name }}" \
-            --output json)
+            --query Version \
+            --output text)
 
-          VERSION=$(echo "$RESULT" | jq -r '.Version')
           echo "version=$VERSION" >> $GITHUB_OUTPUT
           echo "Published version: $VERSION"
 
@@ -219,12 +219,12 @@ jobs:
             aws lambda update-alias \
               --function-name "$FUNC_NAME" \
               --name "${{ inputs.update_alias }}" \
-              --function-version "$VERSION"
+              --function-version "$VERSION" > /dev/null
           else
             aws lambda create-alias \
               --function-name "$FUNC_NAME" \
               --name "${{ inputs.update_alias }}" \
-              --function-version "$VERSION"
+              --function-version "$VERSION" > /dev/null
           fi
 
           echo "Alias '${{ inputs.update_alias }}' now points to version $VERSION"
@@ -234,10 +234,11 @@ jobs:
         run: |
           FUNC_INFO=$(aws lambda get-function \
             --function-name "${{ steps.resolve-name.outputs.function_name }}" \
+            --query 'Configuration.{State:State,LastUpdateStatus:LastUpdateStatus}' \
             --output json)
 
-          STATE=$(echo "$FUNC_INFO" | jq -r '.Configuration.State')
-          LAST_UPDATE=$(echo "$FUNC_INFO" | jq -r '.Configuration.LastUpdateStatus')
+          STATE=$(echo "$FUNC_INFO" | jq -r '.State')
+          LAST_UPDATE=$(echo "$FUNC_INFO" | jq -r '.LastUpdateStatus')
 
           echo "State: $STATE"
           echo "Last Update Status: $LAST_UPDATE"
