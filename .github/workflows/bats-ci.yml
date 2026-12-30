@@ -2,10 +2,8 @@ name: bats CI
 on:
   push:
     branches: [main]
+  # No path filter: a required check that never starts blocks the pull request.
   pull_request:
-    paths:
-      - 'actions/**'
-      - '.github/workflows/**'
 
 permissions:
   contents: read
