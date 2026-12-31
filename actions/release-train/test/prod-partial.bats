@@ -18,10 +18,21 @@ setup() {
   cat > "$TMP/stub/gh" <<'EOS'
 #!/usr/bin/env bash
 set -euo pipefail
+case "$2" in */jobs)
+  # Attempt 1 waits for approval if $TMP/awaiting. Without an attempt GitHub
+  # returns the latest: $TMP/rerun makes that one an approved attempt 2.
+  [ ! -f "$TMP/jobs-fail" ] || exit 1
+  n=Deploy c=failure
+  [ ! -f "$TMP/awaiting" ] || n="Check a prod approver approved this deploy"
+  [[ "$2" == */attempts/1/jobs ]] || [ ! -f "$TMP/rerun" ] || c=success
+  jq -nc --arg n "$n" --arg c "$c" '{jobs: [{steps: [{name: $n, conclusion: $c}]}]}'; exit 0 ;;
+esac
 id=$(sed -E 's#.*/actions/runs/([0-9]+)$#\1#' <<< "$2")
 n=$(cat "$TMP/polls-$id" 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" > "$TMP/polls-$id"
 line=$(sed -n "${n}p" "$TMP/run-$id"); [ -n "$line" ] || line=$(tail -n 1 "$TMP/run-$id")
-echo "$line"
+[ "$3" = --jq ]
+jq -nc --arg s "${line%% *}" --arg c "${line#* }" \
+  '{status: $s, conclusion: (if $c == "" then null else $c end), run_attempt: 1}' | jq -r "$4"
 EOS
   cat > "$TMP/stub/prod-tags" <<'EOS'
 #!/usr/bin/env bash
@@ -110,4 +121,52 @@ field() { tail -n1 <<< "$output" | jq -r "$@"; }
 @test "bad input exits 1" {
   TO_DEPLOY='nope' partial
   [ "$status" -eq 1 ]
+}
+
+@test "one moved, the next was never approved: awaiting, not a partial Deployment" {
+  tags true false
+  export RUNS='[{"service":"api","run_id":1,"conclusion":"success"},{"service":"ws","run_id":2,"conclusion":"awaiting_approval"}]'
+  partial
+  [ "$(field .state)" = awaiting ]
+  [ "$(field -c .moved)" = '["api"]' ]
+  [[ "$(field .reason)" == *"no Prod approver approved ws"* ]]
+}
+
+@test "a run followed here that ends waiting for approval: awaiting too" {
+  tags true false
+  touch "$TMP/awaiting"
+  printf 'queued \ncompleted failure\n' > "$TMP/run-2"
+  export RUNS='[{"service":"api","run_id":1,"conclusion":"success"},{"service":"ws","run_id":2,"conclusion":""}]'
+  partial
+  [ "$(field .state)" = awaiting ]
+}
+
+@test "never approved and nothing moved: none" {
+  tags false false
+  export RUNS='[{"service":"api","run_id":1,"conclusion":"awaiting_approval"}]'
+  partial
+  [ "$(field .state)" = none ]
+}
+
+@test "the approval check reads the attempt that failed, not a re-run started since" {
+  tags true false
+  touch "$TMP/awaiting" "$TMP/rerun"
+  echo 'completed failure' > "$TMP/run-2"
+  export RUNS='[{"service":"api","run_id":1,"conclusion":"success"},{"service":"ws","run_id":2,"conclusion":""}]'
+  partial
+  [ "$(field .state)" = awaiting ]
+}
+
+@test "cannot tell a wait from a failure: retried to the limit, then unknown, never partial" {
+  touch "$TMP/jobs-fail"
+  echo 'completed failure' > "$TMP/run-2"
+  export RUNS='[{"service":"api","run_id":1,"conclusion":"success"},{"service":"ws","run_id":2,"conclusion":""}]'
+  for ws_on_tag in false true; do
+    rm -f "$TMP/slept"
+    tags true "$ws_on_tag"
+    partial
+    [ "$(field .state)" = unknown ]
+    [[ "$(field .reason)" == *"ws"*"could not be read"* ]]
+    [ "$(wc -l < "$TMP/slept" | tr -d ' ')" -eq 6 ]   # WAIT_SECONDS / POLL_SECONDS
+  done
 }

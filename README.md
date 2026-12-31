@@ -725,7 +725,7 @@ jobs:
 
 ### Pattern 2: Manual Production Deployment
 
-Separate workflow for manual production deployments with approval gates:
+Separate workflow, started by hand, for production deployments. The example has no approval step; add one if the repo needs it:
 
 ```yaml
 name: Deploy to Production
@@ -745,7 +745,7 @@ permissions:
 jobs:
   deploy-production:
     runs-on: ubuntu-latest
-    environment: production  # Requires manual approval in GitHub Settings
+    environment: production
     steps:
       - name: Configure AWS Credentials
         uses: aws-actions/configure-aws-credentials@v4
@@ -813,7 +813,7 @@ jobs:
   deploy-prod:
     if: github.event_name == 'release'
     needs: build
-    environment: production  # Requires manual approval
+    environment: production
     uses: signapse/reusable-workflows/.github/workflows/deploy-eks-helm.yml@main
     with:
       aws_region: "eu-west-2"
@@ -947,10 +947,7 @@ permissions:
 
 ### 4. Manual Approval for Production
 
-Production deployments use GitHub Environments with required reviewers:
-```yaml
-environment: production  # Requires approval in repo settings
-```
+Prod Terraform applies and the k8s prod deploys the release train starts wait for a Prod approver. The check runs in the deploying repo's own workflow: `terraform-deploy.yml` in signapse-core-terraform, `deploy-prod.yml` in signapse-core-k8s. See **Prod approvers** in [GLOSSARY.md](GLOSSARY.md).
 
 ## Artifact Upload Pattern
 

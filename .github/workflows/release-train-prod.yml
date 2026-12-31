@@ -1,7 +1,9 @@
 name: Release Train prod (reusable)
 
-# Dark Deployment to prod (SIG-2769, spec step 6, ADR 0004/0005). No human
-# approval. Called by a qa-passed release train caller after staging:
+# Dark Deployment to prod (SIG-2769, spec step 6, ADR 0004/0005). On the k8s
+# path a Prod approver approves each release, in signapse-core-k8s
+# (docs/RELEASE-TRAIN.md "Prod approval for k8s services"). Called by a
+# qa-passed release train caller after staging:
 #
 #   deploy    1. plan (scripts/prod-plan.sh): deploy window or hotfix bypass,
 #                otherwise `deferred` and nothing happens (AC6); skips the
@@ -212,7 +214,7 @@ on:
         type: number
         default: 45
       deploy_timeout_minutes:
-        description: 'Limit per service on finding and waiting for its deploy-prod run.'
+        description: 'Limit per service on finding and waiting for its deploy-prod run, not counting up to 30 minutes for a Prod approver.'
         required: false
         type: number
         default: 30
@@ -646,6 +648,14 @@ jobs:
             echo "### ${DEPLOY_WORKFLOW} runs"
             jq -r '.runs[] | "- `\(.service)`: [\(.conclusion | if . == "" then "not finished" else . end)](\(.run_url)) (run key `\(.run_key)`, found by \(.correlated_by))"' <<< "$res"
           } >> "$GITHUB_STEP_SUMMARY"
+          # Never approved, before anything moved: prod is unchanged, so this is
+          # not a failed Deployment. The next train run in the window asks again.
+          if [ "$(jq -c '[.runs[].conclusion]' <<< "$res")" = '["awaiting_approval"]' ]; then
+            echo "awaiting_approval=true" >> "$GITHUB_OUTPUT"
+            echo "::warning::$(jq -r .reason <<< "$res"). Prod is unchanged; the next train run in the deploy window asks again."
+            echo "**Not approved in time.** Prod is unchanged; the next train run in the deploy window asks again." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           if [ "$(jq -r .ok <<< "$res")" != true ]; then
             echo "::error::$(jq -r .reason <<< "$res")"
             exit 1
@@ -719,7 +729,7 @@ jobs:
       # Trust the files, not the run: deploy-prod's commit is what Flux runs.
       - name: Check prod runs ${{ steps.plan.outputs.release_tag }}
         id: verify
-        if: steps.plan.outputs.go == 'true'
+        if: steps.plan.outputs.go == 'true' && steps.dispatch.outputs.awaiting_approval != 'true'
         env:
           GH_TOKEN: ${{ steps.read_after.outputs.token }}
           PROD_SERVICES: ${{ inputs.prod_services }}
@@ -787,6 +797,9 @@ jobs:
             partial)
               echo "::error::Partial Deployment: ${reason}. Treated as a failed Deployment (prod_smoke_passed=false), so the rollback restores them."
               echo "**Partial Deployment:** ${reason}; prod_smoke_passed=false." >> "$GITHUB_STEP_SUMMARY" ;;
+            awaiting)
+              echo "::error::Half-finished Deployment: ${reason}. Nothing is rolled back; the next train run in the deploy window asks again."
+              echo "**Half-finished Deployment:** ${reason}. Nothing is rolled back; the next train run in the deploy window asks again." >> "$GITHUB_STEP_SUMMARY" ;;
             unknown)
               echo "::error::Which services moved to the new tag is unknown: ${reason}. Nothing is rolled back automatically; check prod and roll back by hand."
               echo "**Partial Deployment, state unknown:** ${reason}. No automatic rollback." >> "$GITHUB_STEP_SUMMARY" ;;
@@ -828,6 +841,8 @@ jobs:
           case "${PARTIAL_STATE:-}" in
             partial)
               text=":rotating_light: <!channel> ${text#:rotating_light: }${runs_text}. Partial Deployment: ${PARTIAL_REASON}. Treated as a failed Deployment (prod_smoke_passed=false): the automatic rollback restores them; check its result." ;;
+            awaiting)
+              text=":hourglass_flowing_sand: <!channel> Dark Deployment of \`${GITHUB_REPOSITORY}\` \`${TAG}\` to prod is half finished${runs_text}. ${PARTIAL_REASON}. Nothing is rolled back: the next train run in the deploy window asks again, or deploy the rest by hand. <${RUN_URL}|Run>" ;;
             unknown)
               text=":rotating_light: <!channel> ${text#:rotating_light: }${runs_text}. Which services moved is unknown (${PARTIAL_REASON}). Nothing is rolled back automatically: check prod, then finish the Deployment (re-run failed jobs) or roll back by hand." ;;
             *)

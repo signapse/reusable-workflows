@@ -256,8 +256,9 @@ ahead of code, never behind it.
 `release-train-prod.yml` runs the same action with `environment: prod`
 before the prod deploy (see [Dark Deployment to prod](#dark-deployment-to-prod-sig-2769)).
 terraform-deploy.yml runs every prod apply in signapse-core-terraform's
-`prod-apply` environment, which waits for a `prod-approvers` reviewer (ADR
-0002 Decisions 19 and 30). The gate's wait (`timeout_minutes`, at most 50)
+`prod-apply` environment, after its `check-prod-approver.sh` finds that
+someone in the `PROD_APPROVERS` variable (the `prod-approvers` team) approved
+the plan (SIG-3517; ADR 0002 Decisions 19 and 30). The gate's wait (`timeout_minutes`, at most 50)
 includes that approval: with no approval in time the gate fails and nothing
 is deployed.
 
@@ -407,9 +408,10 @@ SignStream key pair: signapse-e2e has no prod Website Plugin accounts.
 When staging passes, `release-train-prod.yml` deploys the Release Candidate to
 prod (spec step 6, ADR 0004). QA does not have to act; a Prod approver (GitHub
 team `prod-approvers`) approves the prod Terraform apply and the k8s
-`deploy-prod` runs (Decisions 16 and 30, Alex, 2026-11-09), and the
-`terraform_timeout_minutes` and `deploy_timeout_minutes` waits include that
-approval. Feature tickets' flags
+`deploy-prod` runs (Decisions 16 and 30, Alex, 2026-11-09). The
+`terraform_timeout_minutes` wait includes the Terraform approval; for the
+other see [Prod approval for k8s services](#prod-approval-for-k8s-services).
+Feature tickets' flags
 stay QA Cohort only, so customers see nothing new until a Rollout.
 
 ```text
@@ -426,6 +428,36 @@ prod (caller job, needs: [train, staging])
             unknown: anything else (e.g. `failed` from a cancelled suite): prod_smoke_passed empty, run red, smoke-unknown alerts
   rollback  after a failed smoke or a partial Deployment (SIG-2771): see "Automatic rollback" below
 ```
+
+### Prod approval for k8s services
+
+Decision (Alex, 2026-12-30): prod deploys the train starts wait for a person
+until automatic rollback is proven (SIG-3547). signapse-core-k8s's
+`deploy-prod.yml` does the check: its run fails, having changed nothing, until
+a Prod approver chooses "Re-run failed jobs" on it. How to approve, who can, and how
+to turn it off: "Approve a prod deploy" in that repo's `docs/OPERATIONS.md`.
+
+`prod-deploy.sh` recognises that failure by its step name (`lib/approval.sh`)
+and waits up to 30 minutes for the approval. One approval covers every service
+in the same train run. deploy-prod refuses an approval after 25 minutes, so
+nothing deploys once the train has stopped waiting by itself.
+
+**Do not cancel a train that is waiting for approval.** Cancelling it does not
+cancel the request, which can still be approved until its 25 minutes are up.
+That deploy would get no smoke tests and no automatic rollback.
+
+| Case | What the train does |
+|---|---|
+| Approved in time | Waits for the deploy (`deploy_timeout_minutes` starts again), then deploys the other services, smoke and verdict as usual |
+| Ignored or rejected (there is no reject button) | Ends green with `deployed=false`: no rollback, incident or ticket move. The next run in the deploy window asks again |
+| Someone not listed re-runs it | Refused; still waiting, and the 30 minutes do not start again |
+| Approved, then the deploy fails | A failed deploy, as before |
+| Some services moved, then one is not approved | Red run and a critical Slack alert, but no rollback, incident or ticket move. The next run asks for the rest |
+| Someone cancels the train | It stops, but the request stays open: see the warning above |
+| Whether a run failed or waits cannot be read from GitHub | Retries. Still unreadable: `unknown`, a critical Slack alert and no automatic rollback |
+| The hourly run starts meanwhile | It queues behind this one (`release-train-<repo>`), so there is only one request at a time. Promotions to staging queue too |
+
+To stop it asking for a release, move one of its tickets to `QA Failed`.
 
 ### Every ticket since prod's tag must have passed staging (both modes)
 
@@ -504,9 +536,12 @@ from deploying an earlier tag that already passed staging.
     `partial_deployment` is `true`, `moved_services` lists them and
     `prod_smoke_passed` is `false`, so SIG-2771's rollback restores exactly
     them. Critical Slack alert naming them.
+  - some do, and the next one was never approved: `awaiting`. Critical Slack
+    alert, no automatic rollback, `prod_smoke_passed` stays empty.
   - none does: prod is unchanged, nothing to roll back.
-  - unknown (tags unreadable, or a run still going or never found while its
-    service is not on the tag yet): never guessed. Critical Slack alert, no
+  - unknown (tags unreadable, a run still going or never found while its
+    service is not on the tag yet, or a failed run that may only be waiting
+    for approval): never guessed. Critical Slack alert, no
     automatic rollback, `prod_smoke_passed` stays empty; a human checks.
 
 ### Idempotency and concurrency
