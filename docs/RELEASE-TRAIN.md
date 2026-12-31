@@ -74,6 +74,31 @@ prod act on that same set. `staged_tag` and `staged_tickets` name the newest
 selectable build that already carries a release tag (and its tickets from
 prod's tag): what prod deploys when a run promotes nothing new.
 
+### Oldest commit that may be released
+
+`minimum_release_commit` (optional, a full sha on `release_branch`) stops the
+train from releasing an older build. Set it when prod runs a hotfix built from
+a side branch: the walk reads `main` only, so without it a build from before
+the hotfix reached `main` could be selected and would undo the hotfix.
+
+- A build is selectable only if it contains that commit: it is that commit or
+  a descendant. Tickets are still checked from the walk base, older commits
+  included.
+- If no build is left, the outcome is `none` as usual, and the log names each
+  build that was skipped and why.
+- A value that is not a commit on `release_branch` fails the run.
+- Empty means no limit.
+
+Set the same value on `release-train.yml` and `release-train-prod.yml`. Prod
+needs its own: with no `staged_tag` (nothing selectable, or a failed train
+run) resume mode takes the newest release tag by itself. There, a tag without
+the commit gives `nothing` in resume mode and `refused` in a fresh run.
+
+**Move it forward whenever a hotfix ships from a side branch.** Merge the
+hotfix to `main`, then set `minimum_release_commit` in both places to the
+commit that brought it there. Nothing moves it for you. Until it is moved, the
+train can select a build without the new hotfix.
+
 ### Why a successful main-push run, not an ECR lookup
 
 - The image tag contains main-push's `run_number`. The run gives it directly.
@@ -491,6 +516,7 @@ failed), with `release_tag` empty. That is **resume mode**: take
 already carries a release tag), or else the newest release tag on the
 branch, and deploy it when, read fresh from Linear and signapse-core-k8s:
 
+- it contains `minimum_release_commit`, when that is set,
 - prod does not run it yet on every service,
 - prod never ran it and moved off it: no `Rolled-back-from: <tag>` trailer
   (rollback.yml) and no `deploy(prod): <svc> → <tag>` commit followed by
@@ -526,7 +552,8 @@ from deploying an earlier tag that already passed staging.
   deploy replaced it), or the ticket move fails, tickets stay put and a plain
   alert goes out.
 - A `refused` plan (no staging pass on record, a tag rolled back from
-  before, or prod runs a release tag the candidate does not contain) alerts
+  before, a tag without `minimum_release_commit`, or prod runs a release tag
+  the candidate does not contain) alerts
   Slack too: later resume runs report `nothing` for the same reason.
 - If a deploy-prod run or the final "prod runs the tag" check fails or times
   out, `scripts/prod-partial.sh` waits (up to 10 minutes) for any deploy-prod
@@ -853,7 +880,9 @@ Optional inputs: `qa_passed_label`, `qa_failed_state`, `build_workflow`,
 (default `eu-west-2`), `staging_version_jq`, `on_staging_from`,
 `staging_passed_label`, `staging_failed_label`,
 `staging_deploy_timeout_minutes`, `gitops_repo`, `gitops_ref`,
-`selection_base`, `on_staging_state`, `hotfix_label`,
+`selection_base`, `minimum_release_commit` (also on `release-train-prod.yml`,
+see [Oldest commit that may be released](#oldest-commit-that-may-be-released)),
+`on_staging_state`, `hotfix_label`,
 `terraform_timeout_minutes` (default 45), `slack_releases_channel`. The Linear
 defaults match the board after SIG-2747.
 

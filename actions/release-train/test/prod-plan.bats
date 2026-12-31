@@ -371,3 +371,46 @@ field() { tail -n1 <<< "$output" | jq -r "$@"; }
   [ "$status" -eq 2 ]
   [ "$(tail -n1 <<< "$output")" = "svc-b runs 1.0.0" ]
 }
+
+# --- minimum_release_commit (SIG-2773) ---
+
+@test "minimum release commit: resume without RESUME_TAG does not deploy an older newest tag" {
+  git commit -q --allow-empty -m "SIG-1 hotfix, untagged"
+  MINIMUM_RELEASE_COMMIT=$(git rev-parse HEAD)
+  export MINIMUM_RELEASE_COMMIT
+  plan
+  [ "$status" -eq 0 ]
+  [ "$(field .mode)" = resume ]
+  [ "$(field .decision)" = nothing ]
+  [[ "$(field .reason)" == *"1.1.0 does not contain minimum_release_commit"* ]]
+}
+
+@test "minimum release commit: a fresh older tag is refused; the commit's own tag deploys" {
+  export RELEASE_TAG=1.1.0 TICKETS=SIG-1
+  MINIMUM_RELEASE_COMMIT=$(git rev-parse 1.1.0) plan
+  [ "$(field .decision)" = deploy ]
+  git commit -q --allow-empty -m "SIG-1 hotfix, untagged"
+  MINIMUM_RELEASE_COMMIT=$(git rev-parse HEAD) plan
+  [ "$status" -eq 0 ]
+  [ "$(field .decision)" = refused ]
+  [[ "$(field .reason)" == *"minimum_release_commit"* ]]
+}
+
+@test "minimum release commit: not a commit on the branch fails the plan" {
+  export RELEASE_TAG=1.1.0
+  MINIMUM_RELEASE_COMMIT=nope plan
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"minimum_release_commit 'nope' is not a commit in this repo"* ]]
+}
+
+@test "minimum release commit: both workflows pass the input to the script that chooses" {
+  # shellcheck disable=SC2016 # literal workflow expressions.
+  local wf="$BATS_TEST_DIRNAME/../../../.github/workflows" f
+  for f in release-train.yml release-train-prod.yml; do
+    grep -q '^      minimum_release_commit:$' "$wf/$f"
+  done
+  grep -A20 'name: Select Release Candidate' "$wf/release-train.yml" \
+    | grep -qF 'MINIMUM_RELEASE_COMMIT: ${{ inputs.minimum_release_commit }}'
+  grep -A20 'name: Plan the Deployment' "$wf/release-train-prod.yml" \
+    | grep -qF 'MINIMUM_RELEASE_COMMIT: ${{ inputs.minimum_release_commit }}'
+}

@@ -35,16 +35,19 @@
 #   already_deployed  fresh only: prod runs the tag on every service (a re-run
 #                     after the deploy step). Skip the dispatch, finish the rest.
 #   nothing           resume only: no candidate, prod already runs it, or its
-#                     staging pass is not on record (see reason)
+#                     staging pass is not on record, or it does not contain
+#                     MINIMUM_RELEASE_COMMIT (see reason)
 #   refused           fresh only: the tag was rolled back from in prod before
 #                     (the train never re-deploys it by itself), a service
 #                     runs a release tag the candidate does not contain
 #                     (deploying would undo it, e.g. a hand-deployed hotfix),
-#                     or a ticket in the range has no staging pass on record
+#                     the tag does not contain MINIMUM_RELEASE_COMMIT, or a
+#                     ticket in the range has no staging pass on record
 #
 # Env:
 #   RELEASE_TAG, RESUME_TAG, TICKETS (comma-separated), PROD_SERVICES (JSON array),
 #   RELEASE_TAG_PATTERN (default ^v?[0-9]+\.[0-9]+\.[0-9]+$),
+#   MINIMUM_RELEASE_COMMIT (oldest commit that may be released; empty: no limit),
 #   HOTFIX_LABEL, NOW (see deploy-window.sh),
 #   STAGING_PASSED_LABEL, STAGING_FAILED_LABEL, QA_FAILED_STATE,
 #   LINEAR_API_KEY, LINEAR_TEAM_KEY,
@@ -71,6 +74,8 @@ RELEASE_TAG_PATTERN="${RELEASE_TAG_PATTERN:-^v?[0-9]+\.[0-9]+\.[0-9]+$}"
 STAGING_PASSED_LABEL="${STAGING_PASSED_LABEL:-Staging Passed}"
 STAGING_FAILED_LABEL="${STAGING_FAILED_LABEL:-Staging Failed}"
 QA_FAILED_STATE="${QA_FAILED_STATE:-QA Failed}"
+MINIMUM_RELEASE_COMMIT="${MINIMUM_RELEASE_COMMIT:-}"
+[ -z "$MINIMUM_RELEASE_COMMIT" ] || require_minimum_commit "$MINIMUM_RELEASE_COMMIT" "$(git rev-parse HEAD)"
 
 mode=fresh
 [ -n "$RELEASE_TAG" ] || mode=resume
@@ -116,6 +121,13 @@ if [ -n "$rolled" ]; then
     emit refused "$tag was rolled back from in prod before ($rolled); the train does not deploy it again. Fix forward with a new Release Candidate, or deploy it by hand"
   fi
   emit nothing "the newest release tag $tag was rolled back from in prod ($rolled); waiting for a new Release Candidate"
+fi
+
+# Resume picks a tag without the train when RESUME_TAG is empty, so the limit
+# the selection applies is checked here too.
+if [ -n "$MINIMUM_RELEASE_COMMIT" ] && ! git merge-base --is-ancestor "$MINIMUM_RELEASE_COMMIT" "$sha"; then
+  [ "$mode" = fresh ] && emit refused "$tag does not contain minimum_release_commit $MINIMUM_RELEASE_COMMIT. Promote a newer Release Candidate"
+  emit nothing "$tag does not contain minimum_release_commit $MINIMUM_RELEASE_COMMIT; waiting for a newer Release Candidate"
 fi
 
 # Never deploy over a release tag the candidate does not contain: an older

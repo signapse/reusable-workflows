@@ -108,6 +108,16 @@ on:
         required: false
         type: string
         default: ''
+      minimum_release_commit:
+        description: >-
+          qa-passed: oldest commit that may be released (full sha on
+          release_branch). Only a build that contains it is selectable. Set
+          the same value on release-train-prod.yml, and move it forward
+          whenever a hotfix ships from a side branch
+          (docs/RELEASE-TRAIN.md). Empty: no limit.
+        required: false
+        type: string
+        default: ''
       read_app_id:
         description: 'qa-passed: GitHub App id of the read-only pipeline app (ADR 0005); reads gitops_repo.'
         required: false
@@ -497,6 +507,7 @@ jobs:
           TICKET: ${{ inputs.ticket }}
           TRIGGER_ID: ${{ inputs.trigger_id }}
           BASE: ${{ steps.base.outputs.base }}
+          MINIMUM_RELEASE_COMMIT: ${{ inputs.minimum_release_commit }}
         run: |
           set -euo pipefail
           sel=$("$GITHUB_WORKSPACE/_rw/actions/release-train/scripts/release-candidate.sh" "$BASE" HEAD)

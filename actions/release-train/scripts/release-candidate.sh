@@ -32,6 +32,9 @@
 #     on BRANCH. Its image tag is main-<run_number>-<sha>, the tag main-push
 #     gives every service image. The Release Candidate is the last build seen
 #     before the walk stops.
+#   * With MINIMUM_RELEASE_COMMIT set, a build is selectable only if it
+#     contains that commit (is it, or a descendant). Older builds are walked
+#     and their tickets checked as usual, but never selected or staged.
 # Everything is re-read from git, Linear and GitHub on every run, and nothing
 # depends on which ticket triggered the run, so a repeat run with nothing
 # changed selects the same build (the hourly backstop relies on this).
@@ -65,6 +68,7 @@
 #   BUILD_WORKFLOW       workflow file name of the build (default main-push.yml)
 #   BRANCH               default main
 #   RELEASE_TAG_PATTERN  ERE for Promotion tags (default ^v?[0-9]+\.[0-9]+\.[0-9]+$)
+#   MINIMUM_RELEASE_COMMIT  oldest commit that may be released; empty: no limit
 
 # shellcheck source=SCRIPTDIR/../lib/common.sh
 source "$(dirname "$0")/../lib/common.sh"
@@ -89,9 +93,11 @@ QA_FAILED_STATE="${QA_FAILED_STATE:-QA Failed}"
 BUILD_WORKFLOW="${BUILD_WORKFLOW:-main-push.yml}"
 BRANCH="${BRANCH:-main}"
 RELEASE_TAG_PATTERN="${RELEASE_TAG_PATTERN:-^v?[0-9]+\.[0-9]+\.[0-9]+$}"
+MINIMUM_RELEASE_COMMIT="${MINIMUM_RELEASE_COMMIT:-}"
 HERE="$(dirname "$0")"
 
 head_sha=$(git rev-parse --verify "${HEAD_REF}^{commit}") || die "unknown ref: $HEAD_REF"
+[ -z "$MINIMUM_RELEASE_COMMIT" ] || require_minimum_commit "$MINIMUM_RELEASE_COMMIT" "$head_sha"
 
 last_release=$(last_release_tag "$head_sha" "$RELEASE_TAG_PATTERN")
 if [ -z "$LAST_TAG" ]; then
@@ -246,7 +252,10 @@ while IFS= read -r sha; do
   commits=$(jq -nc --argjson a "$commits" --arg sha "$sha" --arg s "$subject" --argjson r "$refs" --argjson b "$build" --arg k "$kind" \
     '$a + [{sha: $sha, subject: $s, tickets: $r, build: $b, kind: $k}]')
 
-  if [ "$build" != 'null' ] && [ "$holes" = '[]' ]; then
+  if [ "$build" != 'null' ] && [ -n "$MINIMUM_RELEASE_COMMIT" ] \
+    && ! git merge-base --is-ancestor "$MINIMUM_RELEASE_COMMIT" "$sha"; then
+    log "build of ${sha:0:7} is not selectable: it does not contain minimum_release_commit $MINIMUM_RELEASE_COMMIT"
+  elif [ "$build" != 'null' ] && [ "$holes" = '[]' ]; then
     tag=$(release_tag_at "$sha" "$RELEASE_TAG_PATTERN")
     # shellcheck disable=SC2016 # jq bindings, not shell expansion.
     rc=$(printf '%s' "$build" | jq -c --arg sha "$sha" --arg t "$tag" \

@@ -9,6 +9,9 @@
 #     nothing when no tag matches.
 #   release_tag_at <sha> <tag-ERE>
 #     The highest matching tag pointing at <sha>, or nothing.
+#   require_minimum_commit <commit> <head-sha>
+#     Dies unless <commit> (minimum_release_commit) is a commit in
+#     <head-sha>'s history: a guard that cannot be checked must stop the run.
 # Used by release-candidate.sh (SIG-2761), selection-base.sh and prod-plan.sh (SIG-2769).
 
 last_release_tag() {
@@ -22,6 +25,13 @@ last_release_tag() {
   git rev-list --first-parent "$head_sha" \
     | awk 'NR == FNR { if (!($1 in m)) m[$1] = $2; next } !done && ($1 in m) { print m[$1]; done = 1 }' \
       <(printf '%s\n' "$tagmap") -
+}
+
+require_minimum_commit() {
+  git rev-parse -q --verify "${1}^{commit}" > /dev/null \
+    || die "minimum_release_commit '$1' is not a commit in this repo"
+  git merge-base --is-ancestor "$1" "$2" \
+    || die "minimum_release_commit '$1' is not on the release branch"
 }
 
 release_tag_at() {
