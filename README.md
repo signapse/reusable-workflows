@@ -725,7 +725,7 @@ jobs:
 
 ### Pattern 2: Manual Production Deployment
 
-Separate workflow for manual production deployments with approval gates:
+Separate workflow, started by hand, for production deployments. The example has no approval step; add one if the repo needs it:
 
 ```yaml
 name: Deploy to Production
