@@ -131,6 +131,18 @@ field() { tail -n1 <<< "$output" | jq -r "$@"; }
   [ "$(field -c '.skipped')" = '[{"ticket":"SIG-3","reason":"Rollout started (Rolling Out)"}]' ]
 }
 
+@test "a rollout column matches whatever its capitals; no other column does" {
+  # Its flag is at 10% in prod, so checking it instead of skipping it fails.
+  flag 3 sig-3-half-out 10
+  for state in "Rolling out" "ROLLING OUT" "done"; do
+    run "$S/feature-flag-guard.sh" < <(tickets | jq --arg s "$state" 'map(select(.id == "SIG-3") | .state = $s)')
+    [ "$status" -eq 0 ]
+    [ "$(field -c '.skipped')" = "[{\"ticket\":\"SIG-3\",\"reason\":\"Rollout started ($state)\"}]" ]
+  done
+  run "$S/feature-flag-guard.sh" < <(tickets | jq 'map(select(.id == "SIG-3") | .state = "Rolling")')
+  [ "$status" -ne 0 ]
+}
+
 @test "PostHog unreachable fails instead of passing silently" {
   flag 1 sig-1-new-thing 0
   touch "$TMP/posthog-fail"
