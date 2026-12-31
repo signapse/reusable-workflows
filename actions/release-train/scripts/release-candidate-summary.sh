@@ -34,7 +34,7 @@ jq -r --arg ticket "${TICKET:-}" --arg trigger "${TRIGGER_ID:-}" --arg repo "$GI
    elif .blocked_by != null then
      "**No Release Candidate:** the walk stopped at a blocking ticket before any selectable build."
    else
-     "**No Release Candidate:** no selectable build yet (no successful build, or the builds still contain reverted code)."
+     "**No Release Candidate:** no selectable build yet (no successful build, or the builds still contain reverted code or are older than minimum_release_commit)."
    end),
   "",
   "### Tickets",

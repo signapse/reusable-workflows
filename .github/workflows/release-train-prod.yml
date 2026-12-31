@@ -93,6 +93,15 @@ on:
         required: false
         type: string
         default: ''
+      minimum_release_commit:
+        description: >-
+          Oldest commit that may be released (full sha on release_branch), the
+          same value as on release-train.yml. A tag that does not contain it
+          is never deployed, including the newest tag resume mode falls back
+          to. Empty: no limit.
+        required: false
+        type: string
+        default: ''
       tickets:
         description: >-
           Comma-separated tickets (the train's rc_tickets when fresh,
@@ -511,6 +520,7 @@ jobs:
         env:
           RELEASE_TAG: ${{ inputs.release_tag }}
           RESUME_TAG: ${{ inputs.resume_tag }}
+          MINIMUM_RELEASE_COMMIT: ${{ inputs.minimum_release_commit }}
           TICKETS: ${{ inputs.tickets }}
           PROD_SERVICES: ${{ inputs.prod_services }}
           LAMBDA_FUNCTIONS: ${{ inputs.lambda_functions }}

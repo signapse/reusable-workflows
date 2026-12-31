@@ -619,3 +619,68 @@ forged_revert_of() {
   # The re-land brings A's code back: it is ticket work, so SIG-1 blocks it.
   echo "$output" | jq -e '.rc == null and .blocked_by.id == "SIG-1"' > /dev/null
 }
+
+# --- minimum_release_commit: never select a build older than it (SIG-2773) ---
+
+@test "minimum release commit: a passed build before it is not selected, and the log says why" {
+  a_then_b
+  ticket SIG-1 "On Dev · Ready for QA" "QA Passed"
+  ticket SIG-2 "On Dev · Ready for QA"
+  MINIMUM_RELEASE_COMMIT=$(sha_of "feat(SIG-2): B") run select_rc
+  [ "$status" -eq 0 ]
+  echo "$output" | jq -e '.outcome == "none" and .rc == null and .tickets == [] and .blocked_by.id == "SIG-2"' > /dev/null
+  grep -q "build of $(sha_of "feat(SIG-1): A" | cut -c1-7) is not selectable: it does not contain minimum_release_commit" "$TMP/stderr"
+}
+
+@test "minimum release commit: that commit's own build is selectable, with every ticket since the base" {
+  a_then_b
+  ticket SIG-1 "On Dev · Ready for QA" "QA Passed"
+  ticket SIG-2 "On Dev · Ready for QA" "QA Passed"
+  b=$(sha_of "feat(SIG-2): B")
+  MINIMUM_RELEASE_COMMIT="$b" run select_rc
+  [ "$status" -eq 0 ]
+  echo "$output" | jq -e --arg b "$b" '.rc.sha == $b and [.tickets[].id] == ["SIG-1","SIG-2"]' > /dev/null
+}
+
+@test "minimum release commit: a commit on a merged side branch counts from its merge" {
+  commit "feat(SIG-1): A"; built "feat(SIG-1): A" 11
+  git checkout -q -b side 1.0.0
+  commit "side work"
+  m=$(git rev-parse HEAD)
+  git checkout -q main
+  ticket SIG-1 "On Dev · Ready for QA" "QA Passed"
+  git merge -q --no-ff side -m "Merge side"
+  MINIMUM_RELEASE_COMMIT="$m" run select_rc
+  [ "$status" -eq 0 ]
+  echo "$output" | jq -e '.outcome == "none"' > /dev/null
+  built "Merge side" 12
+  MINIMUM_RELEASE_COMMIT="$m" run select_rc
+  [ "$status" -eq 0 ]
+  echo "$output" | jq -e --arg s "$(sha_of "Merge side")" '.rc.sha == $s' > /dev/null
+}
+
+@test "minimum release commit: an older build carrying a release tag is not offered to prod as staged" {
+  a_then_b
+  git tag 1.0.1 "$(sha_of "feat(SIG-1): A")"
+  ticket SIG-1 "On Staging" "QA Passed" "Staging Passed"
+  ticket SIG-2 "On Dev · Ready for QA" "QA Passed"
+  MINIMUM_RELEASE_COMMIT=$(sha_of "feat(SIG-2): B") run select_rc 1.0.0
+  [ "$status" -eq 0 ]
+  echo "$output" | jq -e '.outcome == "selected" and .staged == null' > /dev/null
+}
+
+@test "minimum release commit: not a commit, or not on the branch, is an error" {
+  a_then_b
+  ticket SIG-1 "On Dev · Ready for QA" "QA Passed"
+  ticket SIG-2 "On Dev · Ready for QA" "QA Passed"
+  for bad in nope " " 1111111111111111111111111111111111111111; do
+    MINIMUM_RELEASE_COMMIT="$bad" run select_rc
+    [ "$status" -ne 0 ]
+    [ -z "$output" ]
+    grep -q "minimum_release_commit '$bad' is not a commit in this repo" "$TMP/stderr"
+  done
+  git checkout -q -b side; commit "side"; side=$(git rev-parse HEAD); git checkout -q main
+  MINIMUM_RELEASE_COMMIT="$side" run select_rc
+  [ "$status" -ne 0 ]
+  grep -q "minimum_release_commit '$side' is not on the release branch" "$TMP/stderr"
+}
