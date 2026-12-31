@@ -29,7 +29,8 @@
 #   POSTHOG_HOST        default https://eu.posthog.com
 #   FEATURE_LABEL       default Feature
 #   ROLLOUT_STATES      comma-separated columns where a Rollout has started
-#                       and the guard no longer applies (default "Rolling Out,Done")
+#                       and the guard no longer applies (default "Rolling Out,Done").
+#                       Capitals do not matter: the board may say "Rolling out".
 # Stdout: {ok, checked: [{ticket, flag, active, offending: [{index, rollout_percentage}]}],
 #          skipped: [{ticket, reason}], errors: [..]}
 # Exits 1 when ok is false (after printing).
@@ -50,10 +51,11 @@ tickets=$(jq -c 'if type == "array" then . else error("not an array") end' 2> /d
   || die "stdin must be prod-tickets.sh output (a JSON array)"
 # shellcheck disable=SC2016 # jq bindings, not shell expansion.
 split=$(jq -c --arg f "$FEATURE_LABEL" --arg rs "$ROLLOUT_STATES" '
-  ($rs | split(",") | map(gsub("^\\s+|\\s+$"; ""))) as $started
-  | [.[] | select(.found and (.labels | index($f)))]
-  | {check: [.[] | select(.state as $s | $started | index($s) | not) | .id],
-     skipped: [.[] | select(.state as $s | $started | index($s)) | {ticket: .id, reason: "Rollout started (\(.state))"}]}' <<< "$tickets")
+  ($rs | split(",") | map(gsub("^\\s+|\\s+$"; "") | ascii_downcase)) as $started
+  | def started: ((.state // "") | ascii_downcase) as $s | $started | index($s) != null;
+    [.[] | select(.found and (.labels | index($f)))]
+  | {check: [.[] | select(started | not) | .id],
+     skipped: [.[] | select(started) | {ticket: .id, reason: "Rollout started (\(.state))"}]}' <<< "$tickets")
 
 checked='[]'
 errors='[]'
