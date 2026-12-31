@@ -9,7 +9,7 @@ Before Promotion to each environment, the pipeline plans and applies the product
 
 - **dev** applies whatever the plan holds.
 - **staging** applies everything except a destroy or replace of a stateful resource type (databases, buckets and the like, a short explicit list in signapse-core-terraform), which blocks.
-- **prod** blocks on any destroy or replace, and every prod apply waits for approval in the `prod-apply` GitHub environment. Its required reviewers are the GitHub team `prod-approvers` (the Prod approvers), which also approves the k8s prod deploys the release train starts (checked by signapse-core-k8s's `deploy-prod.yml`, not by its `prod` environment). Automatic rollbacks run in a separate `prod-rollback` environment with no reviewers, so they never wait.
+- **prod** blocks on any destroy or replace, and every prod apply waits for approval by the GitHub team `prod-approvers` (the Prod approvers). signapse-core-terraform's `terraform-deploy.yml` checks it with `check-prod-approver.sh`, against the `PROD_APPROVERS` variable on its `prod` and `prod-apply` environments (SIG-3517). The same team approves the k8s prod deploys the release train starts: signapse-core-k8s's `deploy-prod.yml` checks that with its own `check-prod-approver.sh` and `PROD_APPROVERS` (SIG-2769). Automatic rollbacks run in a separate `prod-rollback` environment with no reviewers, so they never wait.
 
 Infrastructure therefore always reaches an environment before the code that needs it. An unapplied Terraform change carrying a ticket's ID blocks that ticket's Promotion.
 
@@ -17,4 +17,4 @@ Infrastructure therefore always reaches an environment before the code that need
 
 - Terraform needs `workflow_dispatch` inputs per product and environment, and change detection for stg and prod. Today those environments apply every product.
 - Image tags are owned by the pipeline, and `:latest` is never used in stg or prod. Terraform never pins app images, with one exception: SageMaker endpoint images (such as gloss-translation GPU) stay pinned in Terraform and roll out blue/green through the sagemaker module (signapse-core-terraform#509 and the module's README), and their prod apply is human-reviewed for now. A better SageMaker release process is tracked in SIG-2842.
-- Not yet decided: turning on "Prevent self-review" on `prod-apply`, so whoever triggers a prod apply cannot approve it.
+- Decided since (SIG-3517): whoever wrote a Terraform change cannot approve its prod apply.
